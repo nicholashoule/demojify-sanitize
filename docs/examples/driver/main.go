@@ -1,272 +1,330 @@
-// Command driver demonstrates the primary features of the demojify-sanitize
-// module. It exercises emoji detection, removal, substitution, whitespace
-// normalization, and directory scanning with realistic input.
+// Command driver exercises the public API of demojify-sanitize the way a
+// downstream consumer would: detection, removal, substitution, whitespace
+// normalization, byte buffers, streams, JSON, single files and directory
+// trees. Each step starts from the recommended configuration (SafeOptions,
+// SafeScanConfig) and shows where the stable v1 defaults differ. Output is
+// ASCII: emoji are printed as escapes.
 //
 // Run:
 //
 //	go run ./docs/examples/driver
+//
+// main_test.go runs the driver under go test, so it cannot drift from the
+// API it demonstrates.
 package main
 
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	demojify "github.com/nicholashoule/demojify-sanitize"
 )
 
+// hindi is "ksha" written with a Zero Width Joiner (U+200D) for its half
+// form: ordinary text that the v1 default removal changes.
+const hindi = "\u0915\u094D\u200D\u0937"
+
 func main() {
-	// ---- 1. Detect emoji presence ----
-	fmt.Println("=== ContainsEmoji ===")
-	samples := []string{
-		"\u2705 build passed",
-		"plain text only",
-		"\U0001F680 deploy complete",
-	}
-	for _, s := range samples {
-		fmt.Printf("  ContainsEmoji(%q) = %v\n", s, demojify.ContainsEmoji(s))
-	}
-
-	// ---- 2. Strip recognized emoji ----
-	fmt.Println("\n=== Demojify ===")
-	raw := "\U0001F680 Deploy complete! Check \U0001F4CA for details."
-	fmt.Printf("  before: %q\n", raw)
-	fmt.Printf("  after:  %q\n", demojify.Demojify(raw))
-
-	// ---- 3. Normalize whitespace ----
-	fmt.Println("\n=== Normalize ===")
-	messy := "Hello   World  \n\n\n\nMore text"
-	fmt.Printf("  before: %q\n", messy)
-	fmt.Printf("  after:  %q\n", demojify.Normalize(messy))
-
-	// ---- 4. Full pipeline via Sanitize ----
-	fmt.Println("\n=== Sanitize (DefaultOptions) ===")
-	input := "\U0001F680 Deploy complete!\n\n\nCheck the logs \U0001F4CA"
-	clean := demojify.Sanitize(input, demojify.DefaultOptions())
-	fmt.Printf("  before: %q\n", input)
-	fmt.Printf("  after:  %q\n", clean)
-
-	// ---- 5. Substitution with DefaultReplacements ----
-	fmt.Println("\n=== Replace (DefaultReplacements) ===")
-	repl := demojify.DefaultReplacements()
-	text := "\u2705 tests passed, \u274c build failed, \u26a0 review needed"
-	fmt.Printf("  before: %q\n", text)
-	result := demojify.Replace(text, repl)
-	fmt.Printf("  after:  %q\n", result)
-
-	// ---- 6. ReplaceCount -- substitute and count ----
-	fmt.Println("\n=== ReplaceCount ===")
-	rc, n := demojify.ReplaceCount("\u2705 OK \u274c FAIL \U0001F680 deploy", repl)
-	fmt.Printf("  result: %q (%d substitution(s))\n", rc, n)
-
-	// ---- 7. FindAll -- discover distinct emoji ----
-	fmt.Println("\n=== FindAll ===")
-	found := demojify.FindAll("\u2705 pass \u274c fail \u2705 again")
-	fmt.Printf("  found: %v\n", found) // prints literal emoji sequences
-
-	// ---- 8. FindAllMapped -- only mapped keys ----
-	fmt.Println("\n=== FindAllMapped ===")
-	mapped := demojify.FindAllMapped("\u2705 pass \U0001F600 smile", repl)
-	fmt.Printf("  mapped keys: %v\n", mapped) // only emoji with entries in repl
-
-	// ---- 9. ScanDir -- audit a directory ----
-	fmt.Println("\n=== ScanDir ===")
-	tmpDir, err := os.MkdirTemp("", "demojify-driver-*")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "MkdirTemp: %v\n", err)
+	if err := run(os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "[FAIL]", err)
 		os.Exit(1)
 	}
-	defer os.RemoveAll(tmpDir)
+}
 
-	// Populate temp files.
-	writeFile(tmpDir, "status.md", "\u2705 All tests passed\n")
-	writeFile(tmpDir, "clean.txt", "No emoji here\n")
-	writeFile(tmpDir, "deploy.log", "\U0001F680 deployed to prod\n")
+// step is one demonstration; dir is an empty directory for its files.
+type step struct {
+	title string
+	fn    func(p *printer, dir string) error
+}
 
-	cfg := demojify.DefaultScanConfig()
-	cfg.Root = tmpDir
+// printer writes to w and keeps the first write error, so the steps print
+// freely and run reports a failed write once.
+type printer struct {
+	w   io.Writer
+	err error
+}
+
+func (p *printer) printf(format string, args ...any) {
+	if p.err == nil {
+		_, p.err = fmt.Fprintf(p.w, format, args...)
+	}
+}
+
+func (p *printer) println(args ...any) {
+	if p.err == nil {
+		_, p.err = fmt.Fprintln(p.w, args...)
+	}
+}
+
+// run prints every step to w. Files live under one temporary directory that
+// is removed when run returns, whether it succeeds or fails.
+func run(w io.Writer) error {
+	root, err := os.MkdirTemp("", "demojify-driver-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(root)
+	p := &printer{w: w}
+
+	steps := []step{
+		{"Detection", detect},
+		{"Cleaning text", cleanText},
+		{"Allow lists", allowLists},
+		{"Metrics", metrics},
+		{"Substitution", substitute},
+		{"Byte buffers", byteBuffers},
+		{"Streams and JSON", streamsAndJSON},
+		{"Single files", singleFiles},
+		{"Directory trees", directoryTrees},
+	}
+	for i, s := range steps {
+		dir := filepath.Join(root, fmt.Sprintf("step%02d", i+1))
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			return err
+		}
+		p.printf("=== %s ===\n", s.title)
+		if err := s.fn(p, dir); err != nil {
+			return fmt.Errorf("%s: %w", s.title, err)
+		}
+		p.println()
+		if p.err != nil {
+			return p.err
+		}
+	}
+	p.printf("emoji ranges checked against Unicode %s\n", demojify.UnicodeVersion)
+	p.println("[PASS] driver completed successfully")
+	return p.err
+}
+
+// show prints a labeled string with non-ASCII characters escaped.
+func show(p *printer, label, s string) {
+	p.printf("  %-36s %+q\n", label+":", s)
+}
+
+// writeFile writes content to dir/name, creating parent directories.
+func writeFile(dir, name, content string) (string, error) {
+	path := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	return path, os.WriteFile(path, []byte(content), 0o644)
+}
+
+// detect: ContainsEmoji follows the v1 rules, so the joiner in Indic text
+// counts; ContainsEmojiWith under SafeOptions asks what would be removed.
+func detect(p *printer, _ string) error {
+	safe := demojify.SafeOptions()
+	for _, s := range []string{"\u2705 build passed", "plain text only", hindi} {
+		p.printf("  %-22s ContainsEmoji=%-5v ContainsEmojiWith(safe)=%v\n",
+			fmt.Sprintf("%+q", s), demojify.ContainsEmoji(s), demojify.ContainsEmojiWith(s, safe))
+	}
+	return nil
+}
+
+// cleanText compares the recommended path with the v1 defaults.
+func cleanText(p *printer, _ string) error {
+	in := "\U0001F680 Deploy complete!   " + hindi + "\n\n\n\nCheck the logs \U0001F4CA"
+	normalized := demojify.SafeOptions()
+	normalized.NormalizeWhitespace = true
+	show(p, "input", in)
+	show(p, "SanitizeSafe (recommended)", demojify.SanitizeSafe(in))
+	show(p, "SafeOptions + NormalizeWhitespace", demojify.Sanitize(in, normalized))
+	show(p, "DefaultOptions (v1, drops the ZWJ)", demojify.Sanitize(in, demojify.DefaultOptions()))
+	show(p, "Demojify (v1, drops the ZWJ)", demojify.Demojify(in))
+	show(p, "Normalize only", demojify.Normalize(in))
+	show(p, "zero Options (passes through)", demojify.Sanitize(in, demojify.Options{}))
+	return nil
+}
+
+// allowLists keeps chosen codepoints: whole ranges, or exact sequences.
+// The legal signs need no allow list; only their selector goes.
+func allowLists(p *printer, _ string) error {
+	in := "\u2713 check \u2699\uFE0F gear \U0001F680 launch \U0001F600 smile \u00A9\uFE0F 2026"
+	tech := demojify.SafeOptions()
+	tech.AllowedRanges = demojify.TechnicalSymbolRanges()
+	rocket := demojify.SafeOptions()
+	rocket.AllowedEmojis = []string{"\U0001F680"}
+	show(p, "input", in)
+	show(p, "AllowedRanges: technical symbols", demojify.Sanitize(in, tech))
+	show(p, "AllowedEmojis: rocket", demojify.Sanitize(in, rocket))
+	return nil
+}
+
+// metrics reports what removal would cost or save.
+func metrics(p *printer, _ string) error {
+	in := "\u2705 pass \u274C fail \U0001F680 deploy"
+	r := demojify.SanitizeReport(in, demojify.SafeOptions())
+	p.printf("  CountEmoji=%d BytesSaved=%d\n", demojify.CountEmoji(in), demojify.BytesSaved(in))
+	p.printf("  SanitizeReport: cleaned=%+q emoji_removed=%d bytes_saved=%d\n",
+		r.Cleaned, r.EmojiRemoved, r.BytesSaved)
+	return nil
+}
+
+// substitute maps emoji to text tokens and strips the unmapped rest.
+func substitute(p *printer, _ string) error {
+	repl := demojify.DefaultReplacements()
+	in := "\u2705 tests passed, \u274C build failed, \u26A0\uFE0F review, \U0001F600 smile"
+	_, n := demojify.ReplaceCount(in, repl)
+	show(p, "Replace", demojify.Replace(in, repl))
+	p.printf("  ReplaceCount: %d substitution(s) and removal(s)\n", n)
+	p.printf("  FindAll:       %+q\n", demojify.FindAll(in))
+	p.printf("  FindAllMapped: %+q (the smile has no entry: Replace strips it)\n",
+		demojify.FindAllMapped(in, repl))
+	return nil
+}
+
+// byteBuffers cleans raw buffers without converting clean ones.
+func byteBuffers(p *printer, _ string) error {
+	safe := demojify.SafeOptions()
+	clean := []byte("no emoji in this buffer")
+	out := demojify.SanitizeBytes(clean, safe)
+	p.printf("  clean buffer returned as is (no copy): %v\n", &out[0] == &clean[0])
+	dirty := []byte("payload \U0001F680 sent")
+	p.printf("  ContainsEmojiBytes=%v SanitizeBytes=%+q\n",
+		demojify.ContainsEmojiBytes(dirty, safe), demojify.SanitizeBytes(dirty, safe))
+	return nil
+}
+
+// streamsAndJSON cleans a stream line by line, and JSON string values only.
+func streamsAndJSON(p *printer, _ string) error {
+	safe := demojify.SafeOptions()
+	var out bytes.Buffer
+	stream := strings.NewReader("\U0001F680 line one\n\u2705 line two\n")
+	if err := demojify.SanitizeReader(stream, &out, safe); err != nil {
+		return err
+	}
+	p.printf("  SanitizeReader: %+q\n", out.String())
+	js, err := demojify.SanitizeJSON([]byte("{\"msg\":\"\u2705 ok\",\"count\":42,\"nested\":{\"t\":\"\U0001F680 go\"}}"), safe)
+	if err != nil {
+		return err
+	}
+	p.printf("  SanitizeJSON:   %s\n", js)
+	return nil
+}
+
+// singleFiles checks, rewrites and substitutes one file at a time, and
+// shows a stale finding refused instead of overwriting a newer edit.
+func singleFiles(p *printer, dir string) error {
+	safe := demojify.SafeOptions()
+	path, err := writeFile(dir, "report.md", "status \u2705 all good\n")
+	if err != nil {
+		return err
+	}
+	f, err := demojify.ScanFile(path, safe)
+	if err != nil {
+		return err
+	}
+	if f == nil {
+		return errors.New("ScanFile found nothing to clean")
+	}
+	p.printf("  ScanFile: has_emoji=%v cleaned=%+q\n", f.HasEmoji, f.Cleaned)
+
+	if _, err := writeFile(dir, "report.md", "status \u2705 edited meanwhile\n"); err != nil {
+		return err
+	}
+	_, err = demojify.WriteFinding(path, *f)
+	p.printf("  WriteFinding after an edit: ErrFileChanged=%v\n", errors.Is(err, demojify.ErrFileChanged))
+
+	changed, err := demojify.SanitizeFile(path, safe)
+	if err != nil {
+		return err
+	}
+	again, err := demojify.SanitizeFile(path, safe)
+	if err != nil {
+		return err
+	}
+	p.printf("  SanitizeFile: changed=%v, re-run changed=%v\n", changed, again)
+
+	repl := demojify.DefaultReplacements()
+	notes, err := writeFile(dir, "notes.md", "\u26A0\uFE0F careful\nfix \U0001F41B here\n")
+	if err != nil {
+		return err
+	}
+	matches, err := demojify.FindMatchesInFile(notes, repl)
+	if err != nil {
+		return err
+	}
+	for _, m := range matches {
+		p.printf("  FindMatchesInFile: line %d col %d %+q -> %q\n", m.Line, m.Column, m.Sequence, m.Replacement)
+	}
+	n, err := demojify.ReplaceFile(notes, repl)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(notes)
+	if err != nil {
+		return err
+	}
+	p.printf("  ReplaceFile: %d substitution(s), now %+q\n", n, data)
+	return nil
+}
+
+// directoryTrees audits a tree, fixes it while streaming findings, and
+// checks the result.
+func directoryTrees(p *printer, dir string) error {
+	for _, f := range []struct{ name, content string }{
+		{"status.md", "\u2705 All tests passed\n"},
+		{"clean.txt", "No emoji here\n"},
+		{"docs/deploy.md", "\U0001F680 deployed   to prod\n"},
+	} {
+		if _, err := writeFile(dir, f.name, f.content); err != nil {
+			return err
+		}
+	}
+	cfg := demojify.SafeScanConfig()
+	cfg.Root = dir
 	cfg.CollectMatches = true
+	cfg.Replacements = demojify.DefaultReplacements()
 
 	findings, err := demojify.ScanDir(cfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ScanDir: %v\n", err)
-		os.Exit(1)
+		return err
 	}
-	fmt.Printf("  %d file(s) with findings\n", len(findings))
+	p.printf("  ScanDir: %d file(s) with findings\n", len(findings))
 	for _, f := range findings {
-		fmt.Printf("  - %s (has_emoji=%v, matches=%d)\n", f.Path, f.HasEmoji, len(f.Matches))
 		for _, m := range f.Matches {
-			display := m.Replacement
-			if display == "" {
-				display = "(stripped)"
-			}
-			fmt.Printf("      line %d col %d: %q -> %s\n", m.Line, m.Column, m.Sequence, display)
+			p.printf("    %s:%d:%d %+q -> %q\n", f.Path, m.Line, m.Column, m.Sequence, m.Replacement)
 		}
 	}
 
-	// ---- 10. WriteFinding -- temp-file write-back ----
-	fmt.Println("\n=== WriteFinding ===")
-	for _, f := range findings {
-		absPath := filepath.Join(tmpDir, filepath.FromSlash(f.Path))
-		changed, werr := demojify.WriteFinding(absPath, f)
-		if werr != nil {
-			fmt.Fprintf(os.Stderr, "  WriteFinding(%s): %v\n", f.Path, werr)
-			continue
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// ScanDirFunc hands over each finding as its file is scanned; writing it
+	// back at once keeps memory flat however large the tree.
+	fixed := 0
+	err = demojify.ScanDirFunc(ctx, cfg, func(f demojify.Finding) error {
+		changed, err := demojify.WriteFinding(filepath.Join(cfg.Root, filepath.FromSlash(f.Path)), f)
+		if changed {
+			fixed++
 		}
-		fmt.Printf("  %s: changed=%v\n", f.Path, changed)
-	}
-
-	// Verify files are clean after write-back.
-	findings2, _ := demojify.ScanDir(cfg)
-	fmt.Printf("  after fix: %d remaining finding(s)\n", len(findings2))
-
-	// ---- 11. FixDir -- scan and write back in one call ----
-	fmt.Println("\n=== FixDir ===")
-	fixDir, err := os.MkdirTemp("", "demojify-fixdir-*")
+		return err
+	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "MkdirTemp: %v\n", err)
-		os.Exit(1)
+		return err
 	}
-	defer os.RemoveAll(fixDir)
+	p.printf("  ScanDirFunc + WriteFinding: fixed %d file(s)\n", fixed)
 
-	writeFile(fixDir, "dirty1.md", "\u2705 All tests passed\n")
-	writeFile(fixDir, "dirty2.md", "\U0001F680 deployed to prod\n")
-	writeFile(fixDir, "clean.md", "No emoji here\n")
-
-	fixCfg := demojify.DefaultScanConfig()
-	fixed, _, fixErr := demojify.FixDir(fixDir, fixCfg)
-	if fixErr != nil {
-		fmt.Fprintf(os.Stderr, "FixDir: %v\n", fixErr)
-		os.Exit(1)
-	}
-	fmt.Printf("  fixed %d file(s)\n", fixed)
-
-	// Verify idempotency -- second run should find nothing.
-	fixed2, _, fixErr2 := demojify.FixDir(fixDir, fixCfg)
-	if fixErr2 != nil {
-		fmt.Fprintf(os.Stderr, "FixDir (idempotency): %v\n", fixErr2)
-		os.Exit(1)
-	}
-	fmt.Printf("  idempotent re-run: %d file(s) fixed\n", fixed2)
-
-	// ---- 12. CountEmoji -- count codepoint occurrences ----
-	fmt.Println("\n=== CountEmoji ===")
-	emojiText := "\u2705 pass \u274c fail \U0001F680 deploy"
-	fmt.Printf("  CountEmoji(%q) = %d\n", emojiText, demojify.CountEmoji(emojiText))
-
-	// ---- 13. BytesSaved -- bytes freed by removal ----
-	fmt.Println("\n=== BytesSaved ===")
-	fmt.Printf("  BytesSaved(%q) = %d\n", emojiText, demojify.BytesSaved(emojiText))
-
-	// ---- 14. TechnicalSymbolRanges -- preserve technical symbols ----
-	fmt.Println("\n=== TechnicalSymbolRanges ===")
-	techText := "\u2713 check \u2699 gear \U0001F600 smile"
-	opts := demojify.DefaultOptions()
-	opts.AllowedRanges = demojify.TechnicalSymbolRanges()
-	techClean := demojify.Sanitize(techText, opts)
-	fmt.Printf("  before: %q\n", techText)
-	fmt.Printf("  after:  %q  (check/gear preserved, smile removed)\n", techClean)
-
-	// ---- 15. SanitizeReport -- structured metrics ----
-	fmt.Println("\n=== SanitizeReport ===")
-	report := demojify.SanitizeReport(emojiText, demojify.DefaultOptions())
-	fmt.Printf("  cleaned: %q\n", report.Cleaned)
-	fmt.Printf("  emoji_removed=%d  bytes_saved=%d\n", report.EmojiRemoved, report.BytesSaved)
-
-	// ---- 16. SanitizeReader -- streaming sanitization ----
-	fmt.Println("\n=== SanitizeReader ===")
-	var buf bytes.Buffer
-	rdr := bytes.NewReader([]byte("\U0001F680 line one\n\u2705 line two\n"))
-	if err := demojify.SanitizeReader(rdr, &buf, demojify.DefaultOptions()); err != nil {
-		fmt.Fprintf(os.Stderr, "SanitizeReader: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Printf("  streamed: %q\n", buf.String())
-
-	// ---- 17. SanitizeJSON -- sanitize JSON string values ----
-	fmt.Println("\n=== SanitizeJSON ===")
-	jsonIn := []byte("{\"msg\":\"\u2705 ok\",\"count\":42,\"nested\":{\"t\":\"\U0001F680 go\"}}")
-	jsonOut, err := demojify.SanitizeJSON(jsonIn, demojify.DefaultOptions())
+	left, err := demojify.ScanDirContext(ctx, cfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "SanitizeJSON: %v\n", err)
-		os.Exit(1)
+		return err
 	}
-	// Pretty-print for readability.
-	var pretty bytes.Buffer
-	if err := json.Indent(&pretty, jsonOut, "  ", "  "); err == nil {
-		fmt.Printf("  %s\n", pretty.String())
-	}
+	p.printf("  ScanDirContext after the fix: %d finding(s)\n", len(left))
 
-	// ---- 18. SanitizeFile -- safe single-file sanitization ----
-	fmt.Println("\n=== SanitizeFile ===")
-	sfDir, err := os.MkdirTemp("", "demojify-sf-*")
+	// FixDir scans and writes back in one call.
+	if _, err := writeFile(dir, "status.md", "\u274C failing again\n"); err != nil {
+		return err
+	}
+	nFixed, nClean, err := demojify.FixDir(dir, cfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "MkdirTemp: %v\n", err)
-		os.Exit(1)
+		return err
 	}
-	defer os.RemoveAll(sfDir)
-	sfPath := filepath.Join(sfDir, "report.md")
-	writeFile(sfDir, "report.md", "status \u2705 all good\n")
-	sfChanged, sfErr := demojify.SanitizeFile(sfPath, demojify.DefaultOptions())
-	if sfErr != nil {
-		fmt.Fprintf(os.Stderr, "SanitizeFile: %v\n", sfErr)
-		os.Exit(1)
-	}
-	fmt.Printf("  SanitizeFile: changed=%v\n", sfChanged)
-	// Idempotency: second call should report no change.
-	sfChanged2, sfErr2 := demojify.SanitizeFile(sfPath, demojify.DefaultOptions())
-	if sfErr2 != nil {
-		fmt.Fprintf(os.Stderr, "SanitizeFile idempotent re-run: %v\n", sfErr2)
-		os.Exit(1)
-	}
-	fmt.Printf("  idempotent re-run: changed=%v\n", sfChanged2)
-
-	// ---- 19. ScanDirContext -- context-aware scan ----
-	fmt.Println("\n=== ScanDirContext ===")
-	ctxDir, err := os.MkdirTemp("", "demojify-ctx-*")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "MkdirTemp: %v\n", err)
-		os.Exit(1)
-	}
-	defer os.RemoveAll(ctxDir)
-	writeFile(ctxDir, "emoji.md", "\U0001F680 rocket\n")
-
-	ctxCfg := demojify.DefaultScanConfig()
-	ctxCfg.Root = ctxDir
-	ctxFindings, err := demojify.ScanDirContext(context.Background(), ctxCfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "ScanDirContext: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Printf("  findings: %d\n", len(ctxFindings))
-
-	// ---- 20. ScriptAware and ContainsEmojiWith -- keep script joiners ----
-	fmt.Println("\n=== ScriptAware ===")
-	// Hindi "ksha" with a Zero Width Joiner (U+200D) for its half form,
-	// next to an emoji.
-	hindi := "\u0915\u094D\u200D\u0937"
-	mixed := hindi + " \U0001F600"
-	aware := demojify.Options{RemoveEmojis: true, ScriptAware: true}
-	fmt.Printf("  Demojify keeps the word whole:     %v\n", demojify.Demojify(mixed) == hindi+" ")
-	fmt.Printf("  ScriptAware keeps the word whole:  %v\n", demojify.Sanitize(mixed, aware) == hindi+" ")
-	fmt.Printf("  ContainsEmoji(hindi):              %v\n", demojify.ContainsEmoji(hindi))
-	fmt.Printf("  ContainsEmojiWith(hindi):          %v\n", demojify.ContainsEmojiWith(hindi, aware))
-
-	// ---- 21. The recommended path (v1.2.0) -- SanitizeSafe / SafeOptions ----
-	fmt.Println("\n=== SanitizeSafe ===")
-	fmt.Printf("  SanitizeSafe keeps the word whole: %v\n", demojify.SanitizeSafe(mixed) == hindi+" ")
-	fmt.Printf("  zero Options passes through:       %v\n", demojify.Sanitize(mixed, demojify.Options{}) == mixed)
-	fmt.Printf("  SafeScanConfig is script-aware:    %v\n", demojify.SafeScanConfig().Options.ScriptAware)
-
-	fmt.Println("\n[PASS] driver completed successfully")
-}
-
-func writeFile(dir, name, content string) {
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "WriteFile %s: %v\n", name, err)
-		os.Exit(1)
-	}
+	p.printf("  FixDir: fixed=%d clean=%d\n", nFixed, nClean)
+	return nil
 }

@@ -87,13 +87,14 @@ func applyReplacer(text string, replacements map[string]string, keys []string, s
 		}
 		// Unmapped emoji are stripped. Every codepoint matched by emojiRE is
 		// U+200D or higher, so its UTF-8 encoding starts with a non-ASCII
-		// byte; ASCII bytes skip the regex entirely. Non-emoji runes are
-		// copied whole so the regex runs once per rune, never on mid-rune
-		// slices. Invalid UTF-8 decodes with size 1 and is copied through
-		// byte-for-byte unchanged.
+		// byte; ASCII bytes skip the check entirely. Non-emoji runes are
+		// copied whole so each rune is checked once, never on mid-rune
+		// slices, and the check reads that rune only ([emojiLen]), keeping
+		// the walk linear. Invalid UTF-8 decodes with size 1 and is copied
+		// through byte-for-byte unchanged.
 		if c >= utf8.RuneSelf {
-			if loc := emojiRE.FindStringIndex(text[i:]); len(loc) > 0 && loc[0] == 0 {
-				end := i + loc[1]
+			if n := emojiLen(text[i:]); n > 0 {
+				end := i + n
 				if scriptAware {
 					if r, _ := utf8.DecodeRuneInString(text[i:end]); keepInScript(text, i, end, r) {
 						out = append(out, text[i:end]...)
@@ -152,13 +153,23 @@ func endsWith(b []byte, s string) bool {
 // Sequences are returned in order of first occurrence.
 // FindAll is safe for concurrent use.
 func FindAll(text string) []string {
-	seen := make(map[string]struct{})
+	var seen map[string]struct{}
 	var result []string
-	for _, seq := range emojiRE.FindAllString(text, -1) {
-		if _, ok := seen[seq]; !ok {
-			seen[seq] = struct{}{}
-			result = append(result, seq)
+	for i := 0; i < len(text); {
+		j, size, _ := findEmoji(text[i:])
+		if j < 0 {
+			break
 		}
+		seq := text[i+j : i+j+size]
+		i += j + size
+		if _, ok := seen[seq]; ok {
+			continue
+		}
+		if seen == nil {
+			seen = make(map[string]struct{})
+		}
+		seen[seq] = struct{}{}
+		result = append(result, seq)
 	}
 	return result
 }
@@ -205,7 +216,7 @@ func ReplaceFile(path string, replacements map[string]string) (count int, err er
 	if len(keys) > 0 {
 		count = countWithKeys(original, keys)
 	} else {
-		count = len(emojiRE.FindAllString(original, -1))
+		count = CountEmoji(original)
 	}
 
 	if err := statAndWrite(path, original, cleaned); err != nil {
@@ -276,7 +287,7 @@ func ReplaceCount(text string, replacements map[string]string) (string, int) {
 		if cleaned == text {
 			return text, 0
 		}
-		return cleaned, len(emojiRE.FindAllString(text, -1))
+		return cleaned, CountEmoji(text)
 	}
 	keys := sortedKeys(replacements)
 	cleaned := applyReplacer(text, replacements, keys, false)
@@ -290,11 +301,17 @@ func ReplaceCount(text string, replacements map[string]string) (string, int) {
 // number of emoji positions: mapped-key matches (longest first, greedy) plus
 // unmapped emoji codepoints found by [emojiRE]. This mirrors the matching
 // behavior of [Replace] without building intermediate strings for each key.
+// Keys are bucketed by first byte, as in [applyReplacer], and each position
+// is checked with [emojiLen], so the scan is linear in len(text).
 func countWithKeys(text string, keys []string) int {
+	var byFirst [256][]string
+	for _, k := range keys {
+		byFirst[k[0]] = append(byFirst[k[0]], k)
+	}
 	count := 0
 	for i := 0; i < len(text); {
 		matched := false
-		for _, k := range keys {
+		for _, k := range byFirst[text[i]] {
 			if strings.HasPrefix(text[i:], k) {
 				count++
 				i += len(k)
@@ -305,9 +322,9 @@ func countWithKeys(text string, keys []string) int {
 		if matched {
 			continue
 		}
-		if loc := emojiRE.FindStringIndex(text[i:]); len(loc) > 0 && loc[0] == 0 {
+		if n := emojiLen(text[i:]); n > 0 {
 			count++
-			i += loc[1]
+			i += n
 		} else {
 			i++
 		}

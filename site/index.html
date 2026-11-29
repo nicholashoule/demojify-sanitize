@@ -19,6 +19,7 @@
 <meta property="og:title" content="demojify-sanitize: emoji removal and text sanitization for Go">
 <meta property="og:description" content="A dependency-free Go library and CLI that detects, removes, or replaces emoji and tidies whitespace in AI output, user content, and source code.">
 <meta property="og:image" content="https://nicholashoule.github.io/demojify-sanitize/images/social-card.png">
+<meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="demojify-sanitize: emoji removal and text sanitization for Go, turning emoji into tokens such as [PASS] and [FAIL].">
@@ -266,7 +267,7 @@
 
 <main id="top">
   <div class="wrap hero">
-    <h1>Emoji removal and text sanitization for AI output, user content, and your repository.</h1>
+    <h1>Emoji removal and text sanitization in Go, for AI output, user content, and your repository.</h1>
     <p class="lead">
       demojify-sanitize is a dependency-free Go library and CLI that detects emoji, removes them or swaps them
       for readable text such as <code>[PASS]</code>, and tidies the whitespace they leave behind. Use it to
@@ -298,11 +299,19 @@
         </div>
         <div class="card">
           <h3>Whitespace normalization</h3>
-          <p>Collapses redundant spaces and blank lines while preserving indentation, gofmt alignment, and CRLF line endings.</p>
+          <p>Collapses redundant spaces and blank lines while preserving indentation. A fix pass tidies only the lines it changes, so gofmt alignment and CRLF line endings survive.</p>
         </div>
         <div class="card">
-          <h3>Streams, JSON, and trees</h3>
-          <p><code>SanitizeReader</code> for LLM streams, <code>SanitizeJSON</code> for string values only, and <code>ScanDir</code> / <code>FixDir</code> for whole repositories.</p>
+          <h3>Streams, buffers, and JSON</h3>
+          <p><code>SanitizeReader</code> cleans LLM streams line by line, <code>SanitizeBytes</code> (v1.3.0) returns a clean <code>[]byte</code> untouched, and <code>SanitizeJSON</code> edits string values only.</p>
+        </div>
+        <div class="card">
+          <h3>Whole repositories</h3>
+          <p><code>ScanDir</code> reports per-file findings, <code>FixDir</code> writes them back, and <code>ScanDirFunc</code> (v1.3.0) streams them with flat memory on large trees.</p>
+        </div>
+        <div class="card">
+          <h3>Fast on any input</h3>
+          <p>Linear time on every input, and text with no emoji is returned without allocating, at over a gigabyte per second (from v1.3.0; <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/performance.md">benchmarks</a>).</p>
         </div>
       </div>
     </div>
@@ -312,10 +321,10 @@
     <div class="wrap">
       <h2>Install the Go library and CLI</h2>
       <p>Add the library to a module. The v1 import path has no <code>/v1</code> suffix.</p>
-<pre><code>go get github.com/nicholashoule/demojify-sanitize@v1.2.0</code></pre>
+<pre><code>go get github.com/nicholashoule/demojify-sanitize@v1.3.0</code></pre>
       <p>Install the CLI, or run it once without installing:</p>
-<pre><code>go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0
-go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0 -root .</code></pre>
+<pre><code>go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
+go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 -root .</code></pre>
 
       <div class="from-source">
         <img class="gopher" src="images/gopher.svg" width="52" height="71" alt="The Go gopher">
@@ -355,11 +364,13 @@ fixed, _, err := demojify.FixDir(".", cfg) // audit and rewrite</code></pre>
         <tr><th>Function</th><th>Purpose</th></tr>
         <tr><td><code>SanitizeSafe</code></td><td>Recommended entry point: remove emoji, keep script joiners.</td></tr>
         <tr><td><code>Sanitize</code></td><td>Configurable pipeline: removal, then whitespace normalization.</td></tr>
+        <tr><td><code>SanitizeBytes</code></td><td><code>Sanitize</code> for a byte slice, with no allocation for clean input (from v1.3.0).</td></tr>
         <tr><td><code>Replace</code></td><td>Map emoji to text tokens; strip anything unmapped.</td></tr>
         <tr><td><code>SanitizeReport</code></td><td>Cleaned text plus emoji removed and bytes saved.</td></tr>
         <tr><td><code>SanitizeReader</code></td><td>Line-by-line streaming, lines up to 1 MiB.</td></tr>
         <tr><td><code>SanitizeJSON</code></td><td>Clean string values; keys, numbers, and precision untouched.</td></tr>
         <tr><td><code>ScanDir</code>, <code>FixDir</code></td><td>Walk a tree, report per-file findings, and optionally write back.</td></tr>
+        <tr><td><code>ScanDirFunc</code></td><td>Hand each finding to a callback, for large trees (from v1.3.0).</td></tr>
       </table>
       <p>Every function and option is documented on <a href="https://pkg.go.dev/github.com/nicholashoule/demojify-sanitize">pkg.go.dev</a>.</p>
     </div>
@@ -384,7 +395,7 @@ demojify -version</code></pre>
     <div class="wrap">
       <h2>Safe defaults and safe file writes</h2>
       <p>A zero <code>Options</code> passes text through unchanged, as v1 promises, so a forgotten field can silently turn sanitizing off. <code>SafeOptions</code>, <code>SanitizeSafe</code>, and <code>SafeScanConfig</code> leave nothing to forget: they always remove emoji.</p>
-      <p>File writes go through a same-directory temp file and rename, preserving permissions. A file edited after it was read is left alone and reported with <code>ErrFileChanged</code>. Scans skip binary files and the safe preset caps file size; <code>FixDir</code> never writes through a path or symlink that resolves outside its root. <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/SECURITY.md">SECURITY.md</a> says how to report a vulnerability.</p>
+      <p>File writes go through a same-directory temp file and rename, preserving permissions. A file edited after it was read is left alone and reported with <code>ErrFileChanged</code>. Scans skip binary files and the safe preset caps file size; <code>FixDir</code> never writes through a path or symlink that resolves outside its root. Every function runs in linear time, so crafted input cannot stall it (from v1.3.0). <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/SECURITY.md">SECURITY.md</a> says how to report a vulnerability.</p>
     </div>
   </section>
 
@@ -397,8 +408,9 @@ demojify -version</code></pre>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/ci.md">CI integration</a> <span>GitHub Actions, GitLab CI, and test-based gates</span></li>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/git-hooks.md">Git hooks</a> <span>pre-commit hooks on macOS, Linux, and Windows</span></li>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/replacements.md">Replacements</a> <span>all 280 built-in emoji-to-text mappings</span></li>
-        <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/unicode-coverage.md">Unicode coverage</a> <span>the ranges removed and what is intentionally kept</span></li>
-        <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/design.md">Design</a> <span>zero dependencies, pipeline order, and write strategy</span></li>
+        <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/unicode-coverage.md">Unicode coverage</a> <span>what is removed, what is kept on purpose, and Unicode updates</span></li>
+        <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/performance.md">Performance</a> <span>throughput, allocations, concurrency, and memory on large trees</span></li>
+        <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/design.md">Design</a> <span>how it works and why: matching, pipeline order, and safe file writes</span></li>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/CHANGELOG.md">Changelog</a> <span>what changed in each release</span></li>
       </ul>
     </div>

@@ -4,28 +4,40 @@
 // emojiRE is the single source of truth for what counts as emoji; every other
 // file (sanitize.go, replace.go, scan.go) matches through it rather than
 // defining ranges of its own. It matches one codepoint at a time, so ZWJ
-// sequences and variation selectors are stripped piecewise. demojifyAllowed
-// and demojifyPreserving implement Options.AllowedRanges and
-// Options.AllowedEmojis; the latter protects the allowed occurrences by
-// marking their bytes in place (allowedSpans), so no input text can collide
-// with the mechanism.
-// Range rationale: docs/unicode-coverage.md.
+// sequences and variation selectors are stripped piecewise. emojiTable and
+// emojiLead are read from emojiRE's compiled character class at init, never
+// written by hand: indexEmoji uses them to skip text that holds no emoji
+// codepoint without running the regex, and emojiLen to test one position in
+// constant time. demojifyAllowed and demojifyPreserving implement
+// Options.AllowedRanges and Options.AllowedEmojis; the latter protects the
+// allowed occurrences by marking their bytes in place (allowedSpans), so no
+// input text can collide with the mechanism.
+// Range rationale: docs/unicode-coverage.md; speed: docs/performance.md.
 
 package demojify
 
 import (
 	"regexp"
+	"regexp/syntax"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
+
+// UnicodeVersion is the Unicode (and Unicode Emoji) version the emoji ranges
+// were last checked against: every codepoint the Unicode Character Database
+// of that version marks Emoji_Presentation is removed, and the few emoji it
+// keeps are listed in docs/unicode-coverage.md. The ranges change only in a
+// minor release, noted in the CHANGELOG, so pinning the module version pins
+// what is removed. Added in v1.3.0.
+const UnicodeVersion = "17.0"
 
 // emojiRE is a character class that matches individual emoji-related codepoints:
 // pictographic symbols, Zero Width Joiner (U+200D), variation selectors
 // (U+FE00–U+FE0F), and Combining Enclosing Keycap (U+20E3). Each codepoint is
 // matched and removed independently -- ZWJ and variation selectors are stripped
 // as isolated characters, not as part of a multi-codepoint sequence.
-// Unicode ranges follow the Unicode 15–17 emoji/pictographic assignments.
+// The ranges cover the emoji assignments through [UnicodeVersion].
 //
 // Ranges covered:
 //
@@ -83,24 +95,191 @@ var emojiRE = regexp.MustCompile(
 		`\x{FE00}-\x{FE0F}]`,
 )
 
+// emojiRanges is emojiRE's character class as sorted, merged [lo, hi] rune
+// pairs, read back from the compiled pattern so the class is defined once.
+var emojiRanges = classRanges(emojiRE.String())
+
+// emojiTable holds emojiRanges for [unicode.Is]: a rune is in it exactly
+// when emojiRE matches that rune alone.
+var emojiTable = rangeTable(emojiRanges)
+
+// emojiLead marks every byte that begins the UTF-8 encoding of a rune in
+// emojiTable (0xE2, 0xE3, 0xEF, 0xF0 and 0xF3 for the current ranges). No
+// ASCII byte, continuation byte or two-byte lead is marked, so most text is
+// rejected one byte compare at a time.
+var emojiLead = leadBytes(emojiRanges)
+
+// classRanges parses pattern, which must be a single character class as
+// emojiRE is, with the flags [regexp.Compile] uses, and returns the class.
+func classRanges(pattern string) []rune {
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil || re.Op != syntax.OpCharClass {
+		panic("demojify: emojiRE must be a single character class")
+	}
+	return re.Rune
+}
+
+// rangeTable converts sorted [lo, hi] rune pairs to a [unicode.RangeTable].
+func rangeTable(pairs []rune) *unicode.RangeTable {
+	t := &unicode.RangeTable{}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		lo, hi := pairs[i], pairs[i+1]
+		if lo <= 0xFFFF {
+			h := min(hi, 0xFFFF)
+			t.R16 = append(t.R16, unicode.Range16{Lo: uint16(lo), Hi: uint16(h), Stride: 1})
+			if h <= unicode.MaxLatin1 {
+				t.LatinOffset++
+			}
+			if hi <= 0xFFFF {
+				continue
+			}
+			lo = 0x10000
+		}
+		t.R32 = append(t.R32, unicode.Range32{Lo: uint32(lo), Hi: uint32(hi), Stride: 1})
+	}
+	return t
+}
+
+// leadBytes marks the first UTF-8 byte of every rune in the [lo, hi] pairs.
+func leadBytes(pairs []rune) (lead [256]bool) {
+	var buf [utf8.UTFMax]byte
+	for i := 0; i+1 < len(pairs); i += 2 {
+		for r := pairs[i]; r <= pairs[i+1]; r++ {
+			utf8.EncodeRune(buf[:], r)
+			lead[buf[0]] = true
+		}
+	}
+	return lead
+}
+
+// isEmojiRune reports whether emojiRE matches r alone.
+func isEmojiRune(r rune) bool {
+	return unicode.Is(emojiTable, r)
+}
+
+// findEmoji returns the first codepoint in s that emojiRE matches: its byte
+// offset, its encoded length and the rune, or (-1, 0, 0) when there is none.
+// The offset and length are those emojiRE.FindStringIndex(s) reports, at a
+// fraction of the cost. Bytes that cannot begin an emoji codepoint are
+// skipped one at a time; at a byte that can, the rune is decoded exactly as
+// the regexp package decodes it (invalid UTF-8 is one RuneError byte), so
+// both visit the same rune starts. Every emojiRE match is one codepoint, so
+// calling findEmoji again past each match finds what FindAllStringIndex
+// finds.
+func findEmoji(s string) (start, size int, r rune) {
+	for i := 0; i < len(s); {
+		if !emojiLead[s[i]] {
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if isEmojiRune(r) {
+			return i, size, r
+		}
+		i += size
+	}
+	return -1, 0, 0
+}
+
+// indexEmoji returns the byte offset of the first emoji codepoint in s, or
+// -1 (see [findEmoji]).
+func indexEmoji(s string) int {
+	i, _, _ := findEmoji(s)
+	return i
+}
+
+// removeEmojiWhere returns text without each emoji codepoint for which drop
+// reports true, or without all of them when drop is nil. drop receives the
+// codepoint's byte span in text and the rune. Text from which nothing is
+// dropped is returned as is.
+func removeEmojiWhere(text string, drop func(text string, start, end int, r rune) bool) string {
+	var b strings.Builder
+	last := 0
+	for i := 0; i < len(text); {
+		j, size, r := findEmoji(text[i:])
+		if j < 0 {
+			break
+		}
+		start, end := i+j, i+j+size
+		i = end
+		if drop != nil && !drop(text, start, end, r) {
+			continue
+		}
+		if last == 0 && b.Cap() == 0 {
+			b.Grow(len(text))
+		}
+		b.WriteString(text[last:start])
+		last = end
+	}
+	if last == 0 && b.Cap() == 0 {
+		return text
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
+// indexEmojiBytes is [indexEmoji] for a byte slice.
+func indexEmojiBytes(b []byte) int {
+	for i := 0; i < len(b); {
+		if !emojiLead[b[i]] {
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRune(b[i:])
+		if isEmojiRune(r) {
+			return i
+		}
+		i += size
+	}
+	return -1
+}
+
+// emojiLen returns the byte length of the emoji codepoint s begins with, or
+// 0 when it does not begin with one. The per-position walks ([Replace],
+// [ReplaceCount], the scanner's matches) ask this once per rune, so it must
+// look at that rune only: emojiRE.FindStringIndex(s) searches all of s for
+// a later match, which made each of those walks quadratic in the input
+// length before v1.3.0.
+func emojiLen(s string) int {
+	if s == "" || !emojiLead[s[0]] {
+		return 0
+	}
+	r, size := utf8.DecodeRuneInString(s)
+	if isEmojiRune(r) {
+		return size
+	}
+	return 0
+}
+
 // Demojify removes emoji-related codepoints recognized by the package.
 // Surrounding ASCII and non-emoji Unicode text is left unchanged.
+// Text with no emoji codepoint is returned as is, without allocating.
 func Demojify(text string) string {
-	return emojiRE.ReplaceAllString(text, "")
+	return removeEmojiWhere(text, nil)
 }
 
 // ContainsEmoji reports whether text contains at least one emoji or
 // Unicode pictographic character recognized by [Demojify].
+// ContainsEmoji does not allocate and is safe for concurrent use.
 func ContainsEmoji(text string) bool {
-	return emojiRE.MatchString(text)
+	return indexEmoji(text) >= 0
 }
 
 // CountEmoji returns the number of emoji codepoint occurrences found in
 // text. Each matched codepoint (including ZWJ, variation selectors, and
 // other combining characters) counts as one occurrence.
-// CountEmoji is safe for concurrent use.
+// CountEmoji does not allocate and is safe for concurrent use.
 func CountEmoji(text string) int {
-	return len(emojiRE.FindAllString(text, -1))
+	n := 0
+	for i := 0; i < len(text); {
+		j, size, _ := findEmoji(text[i:])
+		if j < 0 {
+			break
+		}
+		n++
+		i += j + size
+	}
+	return n
 }
 
 // BytesSaved returns the number of bytes that [Demojify] would remove from
@@ -151,12 +330,8 @@ func TechnicalSymbolRanges() []*unicode.RangeTable {
 // that belongs to at least one of the provided Unicode range tables. Callers
 // pass this from [Sanitize] when len(opts.AllowedRanges) > 0 (a non-empty slice).
 func demojifyAllowed(text string, allowed []*unicode.RangeTable) string {
-	return emojiRE.ReplaceAllStringFunc(text, func(s string) string {
-		r, _ := utf8.DecodeRuneInString(s)
-		if unicode.IsOneOf(allowed, r) {
-			return s
-		}
-		return ""
+	return removeEmojiWhere(text, func(_ string, _, _ int, r rune) bool {
+		return !unicode.IsOneOf(allowed, r)
 	})
 }
 
@@ -185,25 +360,15 @@ func demojifyPreserving(text string, allowedEmojis []string, allowedRanges []*un
 // removed wherever it appears (see [demojifyScriptAware] for the
 // script-aware rule).
 func demojifyProtected(text string, allowed []*unicode.RangeTable, protected []bool) string {
-	locs := emojiRE.FindAllStringIndex(text, -1)
-	if len(locs) == 0 {
-		return text
-	}
-	var b strings.Builder
-	b.Grow(len(text))
-	last := 0
-	for _, l := range locs {
-		if l[0] < len(protected) && protected[l[0]] {
-			continue
-		}
-		if len(allowed) > 0 {
-			if r, _ := utf8.DecodeRuneInString(text[l[0]:l[1]]); unicode.IsOneOf(allowed, r) {
-				continue
-			}
-		}
-		b.WriteString(text[last:l[0]])
-		last = l[1]
-	}
-	b.WriteString(text[last:])
-	return b.String()
+	return removeEmojiWhere(text, func(_ string, start, _ int, r rune) bool {
+		return !keptByOptions(start, r, allowed, protected)
+	})
+}
+
+// keptByOptions reports whether the emoji codepoint r starting at byte start
+// is kept by an allow list: it starts at a byte protected marks (an allowed
+// emoji, from [allowedSpans]) or belongs to a table in allowed.
+func keptByOptions(start int, r rune, allowed []*unicode.RangeTable, protected []bool) bool {
+	return (start < len(protected) && protected[start]) ||
+		(len(allowed) > 0 && unicode.IsOneOf(allowed, r))
 }

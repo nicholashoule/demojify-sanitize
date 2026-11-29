@@ -22,7 +22,9 @@ The policy is enforced by the absence of any `require` block in `go.mod`.
 ## Compiled package-level regexes
 
 All `regexp.MustCompile` calls are `var` declarations at package scope, never
-inside functions.
+inside functions. Since v1.3.0 the only production pattern is `emojiRE`, the
+definition of what counts as emoji; matching runs on a table read from it
+(see "Emoji matching" below), and `Normalize` is a single pass with no regexp.
 
 **Why:** Compiling a regex is relatively expensive. Compiling inside a function
 means paying that cost on every call. Package-level `var` declarations run once
@@ -31,22 +33,47 @@ error-returning `Compile`) is safe here because the patterns are literals known
 at compile time; a panic at init is preferable to silently carrying a nil regex
 into production.
 
+## Emoji matching: one class, a derived table
+
+`emojiRE` is a single character class, so a match is always one codepoint.
+At init its class is parsed back out of the compiled pattern into a
+`unicode.RangeTable` and the set of UTF-8 lead bytes its codepoints start
+with. Every scan skips bytes that cannot start an emoji codepoint and looks
+up only the rest.
+
+**Why:** the regexp engine costs about ten nanoseconds per byte even on plain
+ASCII, `ReplaceAllString` copies its input when nothing matches, and
+`FindAllStringIndex` allocates per match. Asking it "is there an emoji
+here?" at each position searched the rest of the input, which made
+`Replace` and the scanner's match walk quadratic. The table answers in
+constant time per rune, leaves clean text untouched, and removes in one
+buffer.
+
+**Why the regexp stays:** it is the readable definition the docs and the
+range table mirror, and the oracle the fast paths are tested against.
+Deriving the table from it, rather than writing a second copy of the
+ranges, means an edit to one cannot miss the other; the internal tests then
+check the table against the regexp for every codepoint and fuzz each removal
+mode against the regexp-based code it replaced. Numbers:
+[performance.md](performance.md).
+
 ## Error model
 
 The pure string functions have signatures such as `func(string) string` or
 `func(string) bool`; `Sanitize` additionally accepts an `Options` value. They
 do not return errors because their in-memory transformations cannot fail.
 
-**Why:** The operations performed -- regex replacement and string trimming -- cannot
-fail on valid UTF-8 input, and Go strings are always valid sequences of bytes
-(even if not valid UTF-8, the regex engine handles the worst case gracefully).
-Forcing callers to check an error that can never occur adds noise with no
-benefit. If a regex were malformed, `MustCompile` panics at init, catching the
-defect at development time rather than silently degrading at runtime.
+**Why:** The operations performed -- table lookups, slicing and string
+building -- cannot fail on any input; invalid UTF-8 passes through byte for
+byte. Forcing callers to check an error that can never occur adds noise with
+no benefit. If a regex were malformed, `MustCompile` panics at init, catching
+the defect at development time rather than silently degrading at runtime.
 
-APIs that perform file, stream, JSON, or directory operations return errors:
-`SanitizeFile`, `SanitizeReader`, `SanitizeJSON`, `ReplaceFile`, `ScanDir`,
-`ScanDirContext`, `ScanFile`, `FindMatchesInFile`, `WriteFinding`, and `FixDir`.
+APIs that perform file, stream, JSON, or directory operations return errors,
+since those can fail for reasons outside the library's control (permissions,
+missing paths, cancellation, invalid JSON): `SanitizeFile`, `SanitizeReader`,
+`SanitizeJSON`, `ReplaceFile`, `ScanDir`, `ScanDirContext`, `ScanDirFunc`,
+`ScanFile`, `FindMatchesInFile`, `WriteFinding`, and `FixDir`.
 
 ## Pipeline order in `Sanitize`
 
@@ -60,25 +87,24 @@ step to tidy up after itself.
 
 ## External test package (`package demojify_test`)
 
-All test files use `package demojify_test`, not `package demojify`.
+Test files use `package demojify_test`, not `package demojify`, except the
+few that check an unexported fast path against its reference implementation
+(`emojitable_test.go`, `normalize_internal_test.go`, `fuzz_test.go`,
+`regression_test.go`, `scriptaware_test.go`).
 
-**Why:** This enforces testing through the public API only, the same surface
+**Why:** This enforces testing through the public API, the same surface
 that callers use. It catches cases where a function works internally but the
 exported contract is wrong. It also means the test files serve as living
-documentation of correct usage.
+documentation of correct usage. The internal tests exist because their
+oracle (the regexp, the pre-v1.3.0 pipelines) is unexported.
 
 ## Intentional Unicode exclusions
 
-`©` (U+00A9), `®` (U+00AE), `™` (U+2122), mathematical arrows
-(U+2190–U+2193), and all non-emoji scripts (CJK, Arabic, Latin extended, etc.)
-are deliberately **not** removed.
-
-**Why:** These symbols carry semantic meaning in technical and legal text.
-Removing `®` or `©` from a product description or license notice would corrupt
-the document. The library's contract is to remove *decorative* emoji, not all
-non-ASCII characters. The Unicode emoji specification is the authoritative
-source for which codepoints are emoji; ranges outside that specification are
-left alone.
+The library's contract is to remove *decorative* emoji, not all non-ASCII
+characters: legal signs, technical arrows and every writing system are left
+alone, because they carry meaning. The Unicode emoji data is the authority
+for what counts as emoji. The exact kept set, and the reason for each entry,
+is in [unicode-coverage.md](unicode-coverage.md#what-is-intentionally-not-removed).
 
 ## Script-aware removal
 
@@ -93,35 +119,24 @@ an emoji. The rule table is in
 
 **Why opt-in:** v1 promises that default behavior does not change in a minor
 release, and a CI gate built on `ContainsEmoji` must not start passing files
-it used to flag. The option is additive; with it off, every function takes
-exactly its v1.0.0 path, and a differential test against v1.0.0 found no
-difference over 200,000 random inputs across the existing option sets.
+it used to flag. The option is additive; with it off, every function returns
+exactly what v1.0.0 returned, and a differential test against v1.0.0 found
+no difference over 200,000 random inputs across the existing option sets.
 
-**Allowed emoji:** without the option, `AllowedEmojis` protects each allowed
-occurrence by swapping it for a placeholder, removing, then restoring. With
-it, the occurrences (chosen the same way: longest first, leftmost, never
-overlapping) are marked in place instead. A placeholder would hide the emoji
-from the neighbor checks, and a joiner after an allowed emoji would then look
-like a joiner after ordinary text and stay.
+**Allowed emoji:** `AllowedEmojis` protects each allowed occurrence (longest
+first, leftmost, never overlapping) by marking its bytes in place, with or
+without the option. Before v1.2.0 the default path swapped each occurrence
+for a placeholder and restored it afterwards; input that already held the
+placeholder characters corrupted the output. Marking also keeps the emoji
+visible to the script-aware neighbor checks, so a joiner after an allowed
+emoji is still classified by the emoji.
 
-**Cost:** with the option on, removal walks the match positions
-(`FindAllStringIndex`) instead of `ReplaceAllString`, and looks one rune each
-side of a joiner or selector. Text with no matches returns after one regex
-scan, as before. `ContainsEmojiWith` answers from that same scan when the
-default finds nothing, and otherwise compares the removal's result with the
-input.
+**Cost:** with the option on, removal looks one rune each side of a joiner
+or selector; everything else is the same scan. `ContainsEmojiWith` answers
+from the byte scan alone when the text holds no emoji codepoint, and
+otherwise compares the removal's result with the input.
 
-## File scanner and error handling
-
-The text-processing functions (`Demojify`, `Normalize`, `Sanitize`, and
-`Replace`) cannot fail on string input, so they omit errors. I/O and parsing
-APIs return errors to expose filesystem, stream, cancellation, and invalid-JSON
-failures (see "Error model" above).
-
-The scanner performs file I/O -- reading files, walking directory trees -- which
-can fail for reasons outside the library's control (permissions, missing paths,
-filesystem errors). Returning an error from these functions is the idiomatic Go
-approach and does not weaken the library's error-handling contract.
+## File scanner
 
 `ScanConfig` provides three exemption axes -- directories (`SkipDirs`), files
 (`ExemptFiles`), and suffixes (`ExemptSuffixes`) -- plus a binary/minified
@@ -136,7 +151,7 @@ the API surface consistent.
 
 **Why CRLF line endings are preserved:**
 The scanner internally normalizes `\r\n` to `\n` before running inline-space
-cleanup, because the trailing-space regex and space-collapse logic must treat
+cleanup, because the line-by-line comparison and space collapse must treat
 all platforms consistently. After cleanup, the original line-ending convention
 is restored: if the source file used `\r\n`, the output uses `\r\n`. This
 ensures that removing emoji from a Windows-native file does not silently convert
@@ -197,19 +212,15 @@ byte-length order at each position (the same greedy walk used by
 atomically.
 
 **Why the scanner's substitution honors `ScriptAware` and `Replace` does not:**
-`Replace`, `ReplaceFile` and `ReplaceCount` take no `Options`; their stable v1
-signatures keep the default rules, so they strip every unmapped joiner and
-variation selector. `ScanConfig` does carry `Options`, and `SafeScanConfig`
-promises script-aware removal. The `Replacements` path of the walk once
-ignored it, so the CLI's `-sub` turned a Devanagari half-form into the
-conjunct, and `Finding.Matches` listed a joiner the cleaning had kept.
-Under `Options.ScriptAware` the walk's strip step now applies the same
-`keepInScript` rule as `Sanitize`, and the match builder skips what that rule
-keeps, so `Finding.Matches` lists exactly what was substituted or removed.
-Mapped keys are substituted either way; no `DefaultReplacements()` key is a
-bare joiner or selector. `FuzzReplacerScriptAware` checks that, where no
-mapped key occurs, the scan strips exactly what emoji removal with the same
-setting strips, and reports exactly those bytes.
+`Replace`, `ReplaceFile` and `ReplaceCount` take no `Options`, and their
+stable v1 signatures keep the default rules. `ScanConfig` does carry
+`Options`, and `SafeScanConfig` promises script-aware removal; when the
+`Replacements` path of the walk ignored it (before v1.2.0), the CLI's `-sub`
+turned a Devanagari half-form into the conjunct. The walk's strip step and
+its match builder now apply the same rule as `Sanitize` (behavior:
+[unicode-coverage.md](unicode-coverage.md#substitution-vs-stripping)), and
+`FuzzReplacerScriptAware` checks that, where no mapped key occurs, the scan
+strips and reports exactly what emoji removal with the same setting strips.
 
 **Why `DefaultReplacements()` returns a copy:**
 A shared global map is not safe for concurrent mutation. Returning a fresh
@@ -228,7 +239,13 @@ remove clutter. Only tokens of 4 or more bytes (e.g., `[FAIL]`, `[WARNING]`,
 redundant, and even those collapse only when the run's last member was
 produced by substitution -- literal input text is never removed.
 
-**Why `ReplaceFile` uses an atomic rename:**
+## Writing files back
+
+Every write-back (`WriteFinding`, `FixDir`, `SanitizeFile`, `ReplaceFile`)
+writes a same-directory temp file, flushes it, gives it the original file's
+permissions, and renames it over the target.
+
+**Why a temp file and a rename:**
 Writing directly to the target file leaves a window where a crash or
 interruption would produce a truncated file. Writing to a sibling temp file
 and then calling `os.Rename` means the file is either fully updated or fully
@@ -260,7 +277,7 @@ same pipeline as `Sanitize` line by line against an `io.Reader`, writing
 results to an `io.Writer`. It is designed for streaming scenarios -- LLM token
 streams, MCP transport payloads, HTTP chunked responses -- where buffering the
 complete input is undesirable. All options (emoji removal, whitespace
-normalization, allowed ranges/emojis) are honoured per line.
+normalization, allowed ranges/emojis) are honored per line.
 
 The internal `bufio.Scanner` is configured with a 1 MiB per-line buffer
 (`sanitizeReaderMaxTokenSize`). This accommodates minified JSON, base64-encoded
@@ -284,11 +301,17 @@ complete, structurally valid JSON document.
 `FixDir(root string, cfg ScanConfig) (fixed, clean int, err error)` is the
 write-side complement to `ScanDir`. It walks the directory tree at `root`,
 applies the sanitization or replacement pipeline from `cfg`, and writes back
-every changed file through the temp-file strategy described above. It returns
-counts of fixed and already-clean files. Path-traversal protection (via `filepath.EvalSymlinks`
-and `isInsideDir`) ensures no write target can escape `root` through `..`
-components or symlinks, and a file changed since the scan is skipped with
-`ErrFileChanged` (see above).
+every changed file as described in [Writing files back](#writing-files-back).
+It returns counts of fixed and already-clean files. Path-traversal protection
+(via `filepath.EvalSymlinks` and `isInsideDir`) ensures no write target can
+escape `root` through `..` components or symlinks.
+
+**Why `FixDir` collects before writing:** a walk that fails part way writes
+nothing, so a scan error never leaves a tree half fixed. The cost is memory:
+a `Finding` holds its file twice (`Original` is what the stale-write check
+compares against). `ScanDirFunc` (v1.3.0) runs the same walk but hands each
+finding to a callback, which can write it back at once with flat memory
+([performance.md](performance.md#scanner-memory)).
 
 `ScanConfig.MaxFileBytes` bounds the read itself, not only the size check: the
 check reads the walk entry's own size, which for a symlink is the link's, so a

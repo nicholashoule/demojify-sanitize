@@ -5,6 +5,10 @@ See [agents.md](https://agents.md) for the open format specification.
 
 ## Context
 
+Prose language: American English (en-US). Write documentation (.md, .txt), code comments and
+commit messages in American English, with its spelling and conventions (American spelling: color,
+behavior, -ize); keep identifiers, code and quoted text as they are.
+
 - Project overview: [README.md](README.md)
 - Extended documentation: [docs/](docs/)
 - Copilot rule files: [.github/rules/](.github/rules/)

@@ -17,13 +17,13 @@ go build -o demojify ./cmd/demojify/
 Or install directly:
 
 ```sh
-go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0
+go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
 ```
 
 Or run without installing:
 
 ```sh
-go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0 [flags]
+go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 [flags]
 ```
 
 ## Synopsis
@@ -76,15 +76,14 @@ demojify -root . -fix
 demojify -root . -exts .go,.md -fix
 ```
 
-Rewrites each affected file through a same-directory temp file and rename,
-preserving its permissions and removing recognized emoji-related codepoints.
-The replacement is atomic on POSIX and best effort on Windows.
+Rewrites each affected file without the recognized emoji-related codepoints,
+keeping its permissions; a file edited after the scan read it is left alone
+(how files are written: [design.md](design.md#writing-files-back)).
 
 > **Note:** whitespace artifacts left by emoji removal (a double space where
 > an emoji sat, trailing spaces at line end) are tidied only on the lines the
-> removal actually changed. Untouched lines keep their exact whitespace, so
-> gofmt tab alignment and column-aligned comments elsewhere in the file
-> survive a fix pass. CRLF files keep their line endings.
+> removal changed, so gofmt alignment elsewhere survives a fix pass, and CRLF
+> files keep their line endings ([why](design.md#file-scanner)).
 
 ### Substitute (`-sub`)
 
@@ -100,11 +99,6 @@ Replaces each emoji with its text equivalent from `DefaultReplacements()`
 are stripped. Runs of adjacent identical emoji that map to the same token
 collapse to a single token; literal text that happens to equal a token is
 never altered.
-
-Like `-fix`, `-sub` is script-aware (since v1.2.0): a Zero Width Joiner or
-variation selector that shapes script text, such as the joiner in a
-Devanagari half-form, is kept and not reported. One inside an emoji
-sequence is stripped with the emoji.
 
 ### Normalize (`-normalize`)
 
@@ -136,7 +130,7 @@ demojify -version
 
 The version is read from the Go build info. A semver tag (e.g. `v1.0.0`)
 is embedded only when the binary is installed from a published tagged
-release (`go install ...@v1.2.0`). Builds from local source -- whether via
+release (`go install ...@v1.3.0`). Builds from local source -- whether via
 `go run`, `go build`, or `go install` without a version suffix -- report
 `(devel)`.
 
@@ -150,7 +144,7 @@ release (`go install ...@v1.2.0`). Builds from local source -- whether via
 
 ## Default Scan Behavior
 
-The CLI uses `SafeScanConfig()` (since v1.2.0; `DefaultScanConfig()` before), so emoji removal is script-aware in every mode, `-sub` included: a Zero Width Joiner or variation selector that shapes script text is kept and is not reported. It skips:
+The CLI uses `SafeScanConfig()` (since v1.2.0; `DefaultScanConfig()` before), so emoji removal is script-aware in every mode, `-sub` included: a Zero Width Joiner or variation selector that shapes script text, such as the joiner in a Devanagari half-form, is kept and is not reported. It skips:
 
 - **Directories:** `.git/`, `vendor/`, `node_modules/` (plus any added via
   `-skip`).
@@ -170,9 +164,8 @@ The CLI uses `SafeScanConfig()` (since v1.2.0; `DefaultScanConfig()` before), so
 
 All other file types are scanned unless `-exts` restricts them. Remaining
 binary files are auto-detected (NUL byte sniff in the first 512 bytes) and
-skipped. Files larger than 1 MiB are skipped, and the read itself stops at
-the limit, so a symlink to a larger file (whose own size passes the check)
-or a file that grows during the scan is skipped without being read whole.
+skipped, and so are files larger than 1 MiB (`DefaultMaxFileBytes`; the limit
+bounds the read itself, see [design.md](design.md#batch-scan-and-fix)).
 
 ## Text Output
 
@@ -251,37 +244,17 @@ Downstream consumers should prefer `-json` over parsing the text format.
 
 ## Examples
 
+Each mode above shows its own invocations. Combinations:
+
 ```sh
-# Audit the current tree (no writes); exit 1 if emoji found
-demojify -root .
+# CI gate: exit code only
+demojify -root . -exts .go,.md -quiet
 
-# Strip emoji in place
-demojify -root . -fix
-
-# Substitute emoji with text tokens
-demojify -root . -sub
-
-# Substitute and normalize whitespace in one pass
-demojify -root . -sub -normalize
-
-# Restrict to Go and Markdown files (leading dot optional)
-demojify -root . -exts .go,.md
-
-# Skip additional directories
-demojify -root . -skip dist,build
-
-# CI gate: quiet mode, exit code only
-demojify -root . -quiet
-
-# Machine-readable JSON output for tooling
-demojify -root . -json
-
-# Fix, then verify clean
+# Substitute, then verify the tree is clean
 demojify -root . -sub && demojify -root . -exts .go,.md
-
-# Print version
-demojify -version
 ```
+
+Full CI recipes: [ci.md](ci.md).
 
 ## Relationship to the Library API
 
@@ -297,10 +270,9 @@ The CLI is a thin wrapper around the library. The equivalent library calls:
 | `-skip dist,build` | `cfg.SkipDirs = append(cfg.SkipDirs, "dist/", "build/")` |
 | `-json` | Same as audit; output wrapped in JSON envelope with `Finding`/`Match` fields |
 
-In every row `cfg` starts from `SafeScanConfig()`. `ScanConfig.Replacements`
-honors `Options.ScriptAware`, so the library calls behind `-sub` keep script
-joiners exactly as `-fix` does; `Replace` and `ReplaceFile`, which take no
-`Options`, do not.
+In every row `cfg` starts from `SafeScanConfig()`, so the calls are
+script-aware as described under [Default Scan Behavior](#default-scan-behavior);
+`Replace` and `ReplaceFile`, which take no `Options`, are not.
 
 ## See Also
 

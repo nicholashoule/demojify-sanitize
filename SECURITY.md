@@ -15,15 +15,15 @@ external dependencies, and no execution of user-supplied code.
 The package has two distinct tiers with different attack surfaces:
 
 **Pure text-processing functions** (`Demojify`, `ContainsEmoji`, `Normalize`,
-`Sanitize`): no file I/O. Input is an in-memory string; output is a string.
-The attack surface is limited to regex and Unicode processing on caller-supplied
-data.
+`Sanitize`, `Replace`, and their `[]byte` forms): no file I/O. Input is an
+in-memory string or byte slice. The attack surface is limited to Unicode
+processing of caller-supplied data.
 
 **Scanner functions** (`ScanDir`, `ScanFile`): perform filesystem reads and
 directory walking via `os.ReadFile` and `filepath.WalkDir`. The attack surface
 includes path traversal (callers should validate `ScanConfig.Root`), large or
 binary files (mitigated by `ScanConfig.MaxFileBytes`, defaulting to 1 MiB), and
-the same regex/memory considerations as the text-processing tier.
+the same considerations as the text-processing tier.
 
 **Write-back functions** (`WriteFinding`, `SanitizeFile`, `ReplaceFile`,
 `FixDir`): write sanitized content to filesystem paths. `FixDir` validates that
@@ -33,13 +33,10 @@ each target are resolved through `filepath.EvalSymlinks` before comparison.
 `WriteFinding`, `SanitizeFile`,
 and `ReplaceFile` write to the exact path provided by the caller -- callers
 processing untrusted input should validate paths before passing them to these
-functions. All write-back functions preserve original file permissions and use
-a same-directory temp-file-plus-rename strategy (atomic on POSIX and
-best-effort replacement on Windows), and refuse to replace a file that changed
-since it was read (`ErrFileChanged`, v1.2.0). That refusal is best-effort
-stale-write detection, not a lock: the file is compared just before the
-rename, and a write landing between the comparison and the rename is not
-seen.
+functions. All write-back functions replace files through a same-directory
+temp file and refuse a file that changed since it was read (`ErrFileChanged`).
+That refusal is best-effort stale-write detection, not a lock; the mechanism
+and its limits are in [docs/design.md](docs/design.md#writing-files-back).
 
 **Configuration:** a zero `Options` disables every step (stable v1 behavior), so
 a caller that forgets to set it sanitizes nothing. Use `SanitizeSafe`,
@@ -47,9 +44,13 @@ a caller that forgets to set it sanitizes nothing. Use `SanitizeSafe`,
 
 Shared security properties:
 
-- **Regex denial-of-service (ReDoS):** All regexes are pre-compiled at package
- init using `regexp.MustCompile`. Go's `regexp` package uses RE2 semantics
- (linear-time matching), which prevents catastrophic backtracking by design.
+- **Algorithmic complexity:** every function runs in time linear in its input
+ (since v1.3.0). Through v1.2.0 the substitution and match-collection walks
+ were quadratic, so a crafted input of a few hundred KiB could stall them for
+ minutes ([affected functions](docs/performance.md#linear-time-on-untrusted-input));
+ upgrade if you pass untrusted input to them. No regexp runs on input: the one pattern,
+ which defines the emoji class, is compiled at init only to build a lookup
+ table.
 - **Memory exhaustion:** Passing extremely large strings causes memory use
  proportional to input size. Callers are responsible for applying input size
  limits appropriate to their environment before calling library functions.

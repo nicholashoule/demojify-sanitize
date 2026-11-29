@@ -29,6 +29,12 @@
 // them only inside emoji sequences, and [ContainsEmojiWith] detects under
 // the same options.
 //
+// [SanitizeBytes] and [ContainsEmojiBytes] (v1.3.0) take a []byte and return
+// the input itself, without allocating, when there is nothing to change.
+// Every function is linear in its input, and text with no emoji codepoint
+// costs one byte scan and no allocation. [UnicodeVersion] names the Unicode
+// release the emoji ranges were checked against.
+//
 // # Emoji substitution
 //
 // [Replace] substitutes mapped sequences and removes recognized unmapped emoji.
@@ -41,7 +47,9 @@
 // # File and directory scanning
 //
 // [ScanFile], [ScanDir], and [ScanDirContext] return a [Finding] for each
-// file whose content would change; [FindMatchesInFile] and
+// file whose content would change; [ScanDirFunc] passes each one to a
+// callback instead, so memory stays flat on large trees. The walk is
+// sequential, on the calling goroutine. [FindMatchesInFile] and
 // [ScanConfig.CollectMatches] add per-occurrence [Match] detail.
 // [SanitizeFile], [ReplaceFile], [WriteFinding], and [FixDir] provide
 // permission-preserving file updates. Use [DefaultScanConfig] as a starting
@@ -53,7 +61,7 @@
 // github.com/nicholashoule/demojify-sanitize/cmd/demojify.
 // Install v1 with:
 //
-//	go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0
+//	go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
 //
 // See the cmd/demojify package documentation for the full CLI reference,
 // including modes, flags, exit codes, and JSON output.

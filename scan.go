@@ -1,7 +1,10 @@
 // Directory and single-file scanning: ScanConfig, Finding, Match, and the
-// WalkDir pipeline shared by ScanDir, ScanDirContext, ScanFile, and FixDir.
+// WalkDir pipeline (scanDirEach) shared by ScanDir, ScanDirContext,
+// ScanDirFunc, and FixDir; ScanFile checks one file.
 //
 // Invariants other files rely on:
+//   - The walk runs on the calling goroutine and hands each Finding to an
+//     emit callback; only ScanDir, ScanDirContext and FixDir collect them.
 //   - Replacement keys are sorted longest-first once per walk and passed to
 //     applyReplacer and buildMatches; never re-sort per file.
 //   - When NormalizeWhitespace is off, cleanup touches only changed lines
@@ -300,11 +303,42 @@ func ScanDirContext(ctx context.Context, cfg ScanConfig) ([]Finding, error) { //
 	return findings, err
 }
 
+// ScanDirFunc walks cfg.Root as [ScanDirContext] does but, instead of
+// collecting findings, calls fn with each one as soon as its file has been
+// scanned, in the order [ScanDir] would return them. No finding is kept
+// after fn returns, so memory stays bounded by the file being scanned
+// (plus whatever fn keeps) instead of growing with the number of findings:
+// each [Finding] holds its file twice, as Original and Cleaned.
+//
+// A non-nil error from fn stops the walk and is returned. As with
+// [filepath.WalkDir], [filepath.SkipAll] stops the walk and ScanDirFunc
+// returns nil, and [filepath.SkipDir] skips the rest of the finding's
+// directory. When ctx
+// is canceled the walk stops and the context error is returned. fn is
+// called from the calling goroutine, one finding at a time. Added in v1.3.0.
+func ScanDirFunc(ctx context.Context, cfg ScanConfig, fn func(Finding) error) error { //nolint:gocritic // hugeParam: ScanConfig is passed by value per public API contract
+	_, err := scanDirEach(ctx, cfg, fn)
+	return err
+}
+
 // scanDirCounted is the internal implementation of [ScanDir]. It returns
 // the same findings slice plus a count of every qualifying text file that
 // was scanned (whether or not its content changed). Callers that need the
 // total file count -- such as [FixDir] -- use this directly.
 func scanDirCounted(ctx context.Context, cfg ScanConfig) ([]Finding, int, error) { //nolint:gocritic // hugeParam: mirrors public API callers
+	var findings []Finding
+	scanned, err := scanDirEach(ctx, cfg, func(f Finding) error {
+		findings = append(findings, f)
+		return nil
+	})
+	return findings, scanned, err
+}
+
+// scanDirEach is the walk behind [ScanDir], [ScanDirFunc] and [FixDir]: it
+// passes each finding to emit in walk order and returns the number of
+// qualifying text files scanned. An error from emit ends the walk as a walk
+// error does.
+func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) (int, error) { //nolint:gocritic // hugeParam: mirrors public API callers
 	root := cfg.Root
 	if root == "" {
 		root = "."
@@ -324,7 +358,6 @@ func scanDirCounted(ctx context.Context, cfg ScanConfig) ([]Finding, int, error)
 		replKeys = sortedKeys(cfg.Replacements)
 	}
 
-	var findings []Finding
 	var scanned int
 
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -485,19 +518,19 @@ func scanDirCounted(ctx context.Context, cfg ScanConfig) ([]Finding, int, error)
 			if cfg.CollectMatches {
 				f.Matches = buildMatches(original, cfg.Replacements, replKeys, cfg.Options.ScriptAware)
 			}
-			findings = append(findings, f)
+			return emit(f)
 		}
 
 		return nil
 	})
 
-	return findings, scanned, err
+	return scanned, err
 }
 
 // buildMatches scans text line by line and returns a Match for every matched
 // codepoint sequence. When replacements is non-empty, replacement keys are
 // matched first using the same longest-key-first greedy walk as [Replace]
-// and [FindAllMapped]; remaining unmapped emoji are then matched via emojiRE.
+// and [FindAllMapped]; remaining unmapped emoji are then matched by [emojiLen].
 // Replacement keys may include non-emoji sequences (such as arrows or
 // geometric shapes); those are recorded alongside emoji matches.
 //
@@ -546,14 +579,15 @@ func buildMatches(text string, replacements map[string]string, keys []string, sc
 			if matched {
 				continue
 			}
-			// No replacement key matched; fall back to emojiRE for unmapped emoji.
-			if loc := emojiRE.FindStringIndex(line[i:]); len(loc) > 0 && loc[0] == 0 {
-				seq := line[i : i+loc[1]]
+			// No replacement key matched; fall back to the emoji class for
+			// unmapped emoji, checking this rune only (see emojiLen).
+			if n := emojiLen(line[i:]); n > 0 {
+				seq := line[i : i+n]
 				// A line break is never an emoji base, so judging a joiner
 				// within its line is the same as judging it in the text.
 				if scriptAware {
-					if r, _ := utf8.DecodeRuneInString(seq); keepInScript(line, i, i+loc[1], r) {
-						i += loc[1]
+					if r, _ := utf8.DecodeRuneInString(seq); keepInScript(line, i, i+n, r) {
+						i += n
 						continue
 					}
 				}
@@ -565,7 +599,7 @@ func buildMatches(text string, replacements map[string]string, keys []string, sc
 					Column:      i,
 					Context:     context,
 				})
-				i += loc[1]
+				i += n
 			} else {
 				_, size := utf8.DecodeRuneInString(line[i:])
 				i += size

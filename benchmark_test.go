@@ -4,9 +4,11 @@
 package demojify_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -410,4 +412,186 @@ func BenchmarkLargeReplaceFile(b *testing.B) {
 			}
 		})
 	}
+}
+
+// ---------- v1.3.0: clean-text fast path, []byte input, large trees ----------
+
+// cleanCorpus is emoji-free text of about n bytes. typographic mixes in the
+// em dashes, curly quotes and ellipses LLM output is full of, whose UTF-8
+// shares its lead byte with many emoji, so the byte scan must decode them.
+func cleanCorpus(n int, typographic bool) string {
+	line := "The deployment pipeline completed and all integration tests passed. "
+	if typographic {
+		line = "The pipeline \u2014 as \u201Cplanned\u201D \u2014 completed\u2026 and tests passed. "
+	}
+	return strings.Repeat(line, n/len(line)+1)[:n]
+}
+
+// BenchmarkCleanText measures the path most input takes: text with no emoji
+// codepoint is scanned once and returned unchanged, without allocating.
+func BenchmarkCleanText(b *testing.B) {
+	const size = 1 << 20
+	safe := demojify.SafeOptions()
+	for _, typo := range []bool{false, true} {
+		text := cleanCorpus(size, typo)
+		buf := []byte(text)
+		kind := "ascii"
+		if typo {
+			kind = "typographic"
+		}
+		cases := []struct {
+			name string
+			fn   func()
+		}{
+			{"ContainsEmoji", func() { demojify.ContainsEmoji(text) }},
+			{"Demojify", func() { demojify.Demojify(text) }},
+			{"SanitizeSafe", func() { demojify.SanitizeSafe(text) }},
+			{"SanitizeBytes", func() { demojify.SanitizeBytes(buf, safe) }},
+			{"ContainsEmojiBytes", func() { demojify.ContainsEmojiBytes(buf, safe) }},
+		}
+		for _, c := range cases {
+			b.Run(kind+"/"+c.name, func(b *testing.B) {
+				b.SetBytes(size)
+				b.ReportAllocs()
+				for b.Loop() {
+					c.fn()
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkSanitizeBytes compares the []byte entry point with converting
+// the buffer to a string first, on clean and emoji-bearing input.
+func BenchmarkSanitizeBytes(b *testing.B) {
+	safe := demojify.SafeOptions()
+	inputs := map[string][]byte{
+		"clean": []byte(cleanCorpus(100*1024, true)),
+		"emoji": []byte(buildLargeMarkdown(100 * 1024)),
+	}
+	for name, buf := range inputs {
+		b.Run(name+"/SanitizeBytes", func(b *testing.B) {
+			b.SetBytes(int64(len(buf)))
+			b.ReportAllocs()
+			for b.Loop() {
+				demojify.SanitizeBytes(buf, safe)
+			}
+		})
+		b.Run(name+"/Sanitize(string(b))", func(b *testing.B) {
+			b.SetBytes(int64(len(buf)))
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = []byte(demojify.Sanitize(string(buf), safe))
+			}
+		})
+	}
+}
+
+// BenchmarkReplaceNonASCII guards the linear per-rune walk: before v1.3.0
+// each non-ASCII rune searched the rest of the input, so this took time
+// quadratic in its size.
+func BenchmarkReplaceNonASCII(b *testing.B) {
+	repl := demojify.DefaultReplacements()
+	for _, kb := range []int{64, 1024} {
+		text := strings.Repeat("\u4E2D\u6587\u5B57", kb*1024/9) + "\u2705"
+		b.Run(fmt.Sprintf("%dKB", kb), func(b *testing.B) {
+			b.SetBytes(int64(len(text)))
+			b.ReportAllocs()
+			for b.Loop() {
+				demojify.ReplaceCount(text, repl)
+			}
+		})
+	}
+}
+
+// writeBenchTree writes files source-like files of about 2 KB each, spread
+// over 100 directories; every dirtyEvery-th file ends with an emoji.
+func writeBenchTree(b *testing.B, files, dirtyEvery int) string {
+	b.Helper()
+	dir := b.TempDir()
+	body := strings.Repeat("package x // an ordinary line of source text, no emoji\n", 36)
+	for i := range files {
+		sub := filepath.Join(dir, fmt.Sprintf("d%03d", i%100))
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			b.Fatal(err)
+		}
+		content := body
+		if i%dirtyEvery == 0 {
+			content += "// done \u2705\n"
+		}
+		if err := os.WriteFile(filepath.Join(sub, fmt.Sprintf("f%05d.go", i)), []byte(content), 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// BenchmarkScanDirTree scans trees of 1,000 and 10,000 files with 5% and
+// 100% of them changed. It reports ns/file and retained-MB, the heap still
+// held once the scan returns: ScanDir keeps every finding (each holds its
+// file as Original and Cleaned), ScanDirFunc keeps none. The walk is
+// sequential, so ns/file is mostly the platform's open-and-read cost.
+//
+//	go test -run '^$' -bench BenchmarkScanDirTree -benchtime 3x .
+func BenchmarkScanDirTree(b *testing.B) {
+	for _, files := range []int{1000, 10000} {
+		for _, dirty := range []struct {
+			name  string
+			every int
+		}{{"5pct", 20}, {"100pct", 1}} {
+			dir := writeBenchTree(b, files, dirty.every)
+			cfg := demojify.SafeScanConfig()
+			cfg.Root = dir
+			// Warm the file cache (and, on Windows, the antivirus scan of
+			// newly written files) so neither scanner pays it alone.
+			if _, err := demojify.ScanDir(cfg); err != nil {
+				b.Fatal(err)
+			}
+			scanners := []struct {
+				name string
+				scan func() any
+			}{
+				{"ScanDir", func() any {
+					f, err := demojify.ScanDir(cfg)
+					if err != nil {
+						b.Fatal(err)
+					}
+					return f
+				}},
+				{"ScanDirFunc", func() any {
+					n := 0
+					if err := demojify.ScanDirFunc(context.Background(), cfg, func(demojify.Finding) error {
+						n++
+						return nil
+					}); err != nil {
+						b.Fatal(err)
+					}
+					return n
+				}},
+			}
+			for _, s := range scanners {
+				b.Run(fmt.Sprintf("%dfiles/%s/%s", files, dirty.name, s.name), func(b *testing.B) {
+					b.ReportAllocs()
+					for b.Loop() {
+						s.scan()
+					}
+					b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*files), "ns/file")
+					b.ReportMetric(retainedMB(s.scan), "retained-MB")
+				})
+			}
+		}
+	}
+}
+
+// retainedMB runs scan once and returns how much more heap is live while
+// its result is still reachable than before it ran.
+func retainedMB(scan func() any) float64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	result := scan()
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(result)
+	return max(0, float64(int64(after.HeapAlloc)-int64(before.HeapAlloc))) / (1 << 20)
 }

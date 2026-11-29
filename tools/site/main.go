@@ -7,8 +7,11 @@
 // og:url matches it, that og:title, og:description, and og:image are set,
 // that every address under the canonical one in a meta tag, the structured
 // data, or sitemap.xml is a file inside site/, and that the structured data
-// parses. The site is hand-written HTML with no build step, so this is the
-// only check it gets.
+// parses. Links from the site to this repository on GitHub
+// (https://<module>/blob/main/<path>) must name files in the checkout, and
+// 404.html, which GitHub Pages serves at every missing address, must be
+// noindex and use only absolute references. The site is hand-written HTML
+// with no build step, so this is the only check it gets.
 //
 // Usage: go run ./tools/site [DIR], where DIR defaults to site.
 package main
@@ -47,7 +50,7 @@ func main() {
 	if len(problems) > 0 {
 		os.Exit(1)
 	}
-	fmt.Printf("ok   %s: index.html and every file it references\n", dir)
+	fmt.Printf("ok   %s: index.html, 404.html if present, and every file they reference\n", dir)
 }
 
 // check returns the problems found with the site in dir, or an error when
@@ -66,6 +69,23 @@ func check(dir string) ([]string, error) {
 		return nil, err
 	}
 	html := string(data)
+	problems := checkBasics("index.html", html, true)
+	for _, ref := range references(html) {
+		if problem := checkReference(dir, ref); problem != "" {
+			problems = append(problems, problem)
+		}
+	}
+	problems = append(problems, checkSearch(dir, html)...)
+	problems = append(problems, checkRepoLinks(dir, "index.html", html)...)
+	problems = append(problems, checkNotFound(dir, canonical(html))...)
+	return problems, nil
+}
+
+// checkBasics returns the problems every page is checked for: a title, a
+// language, a viewport, and (when described is set) a description, and no
+// literal emoji. Examples on a page write emoji as character references, as
+// the docs use escapes.
+func checkBasics(page, html string, described bool) []string {
 	var problems []string
 	for _, required := range []struct{ marker, what string }{
 		{"<title>", "a <title>"},
@@ -73,21 +93,134 @@ func check(dir string) ([]string, error) {
 		{`name="viewport"`, "a viewport meta tag, for phones"},
 		{`name="description"`, "a description meta tag"},
 	} {
+		if required.marker == `name="description"` && !described {
+			continue
+		}
 		if !strings.Contains(html, required.marker) {
-			problems = append(problems, "index.html lacks "+required.what)
+			problems = append(problems, page+" lacks "+required.what)
 		}
 	}
-	// Examples on the page write emoji as character references, as docs use escapes.
 	if demojify.ContainsEmojiWith(html, demojify.SafeOptions()) {
-		problems = append(problems, "index.html contains literal emoji; write them as character references such as &#x2705;")
+		problems = append(problems, page+" contains literal emoji; write them as character references such as &#x2705;")
+	}
+	return problems
+}
+
+// canonical returns the page's canonical address, or "".
+func canonical(html string) string {
+	var base string
+	for _, t := range startTags(html, "link") {
+		if strings.EqualFold(attr(t.text, "rel"), "canonical") {
+			base = attr(t.text, "href")
+		}
+	}
+	return base
+}
+
+// checkNotFound returns the problems with 404.html in dir, if there is one.
+// GitHub Pages serves it, with status 404, at every missing address under
+// the site, so search engines must not index it (noindex, no canonical
+// address), and every reference must be absolute: a relative one resolves
+// against the missing address that was requested. Addresses under base, the
+// main page's canonical address, must name files in dir.
+func checkNotFound(dir, base string) []string {
+	path := filepath.Join(dir, "404.html")
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return []string{err.Error()}
+	}
+	if info.Size() > maxPage {
+		return []string{fmt.Sprintf("404.html is %d bytes, larger than %d", info.Size(), maxPage)}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	html := string(data)
+	problems := checkBasics("404.html", html, false)
+	noindex := false
+	for _, t := range startTags(html, "meta") {
+		if strings.EqualFold(attr(t.text, "name"), "robots") && strings.Contains(strings.ToLower(attr(t.text, "content")), "noindex") {
+			noindex = true
+		}
+	}
+	if !noindex {
+		problems = append(problems, `404.html lacks <meta name="robots" content="noindex">, so search engines may index it`)
+	}
+	if canonical(html) != "" {
+		problems = append(problems, "404.html names a canonical address; it is served at every missing one")
 	}
 	for _, ref := range references(html) {
+		ref = strings.TrimSpace(ref)
+		switch {
+		case ref == "", strings.HasPrefix(ref, "#"):
+			continue
+		case !hasScheme(ref) && !strings.HasPrefix(ref, "//"):
+			problems = append(problems, "404.html is served at every missing address, so its references must be absolute: "+ref)
+			continue
+		}
 		if problem := checkReference(dir, ref); problem != "" {
-			problems = append(problems, problem)
+			problems = append(problems, "404.html: "+problem)
+		}
+		if base != "" {
+			problems = appendSiteURL(problems, dir, base, ref)
 		}
 	}
-	problems = append(problems, checkSearch(dir, html)...)
-	return problems, nil
+	return append(problems, checkRepoLinks(dir, "404.html", html)...)
+}
+
+// checkRepoLinks returns the problems with the links from page to this
+// repository on GitHub, https://<module>/blob/main/<path> or tree/main/<path>
+// where <module> is the go.mod module path: each must name a file or
+// directory in the checkout, so renaming a doc cannot leave the site linking
+// to a missing page. It checks nothing when the directory holding dir has no
+// go.mod, that is, outside a checkout.
+func checkRepoLinks(dir, page, html string) []string {
+	root := filepath.Dir(filepath.Clean(dir))
+	module := modulePath(filepath.Join(root, "go.mod"))
+	if module == "" {
+		return nil
+	}
+	var problems []string
+	for _, ref := range references(html) {
+		for _, kind := range []string{"/blob/main/", "/tree/main/"} {
+			rest, ok := strings.CutPrefix(strings.TrimSpace(ref), "https://"+module+kind)
+			if !ok {
+				continue
+			}
+			rest, _, _ = strings.Cut(rest, "#")
+			rest, _, _ = strings.Cut(rest, "?")
+			decoded, err := url.PathUnescape(rest)
+			if err != nil {
+				problems = append(problems, page+" has a badly percent-encoded repository link: "+ref)
+				continue
+			}
+			target := filepath.Join(root, filepath.FromSlash(decoded))
+			if rel, err := filepath.Rel(root, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				problems = append(problems, page+" links outside the repository: "+ref)
+			} else if _, err := os.Stat(target); err != nil {
+				problems = append(problems, page+" links to "+decoded+", which is not in the repository: "+ref)
+			}
+		}
+	}
+	return problems
+}
+
+// modulePath returns the module path declared in the go.mod at path, or ""
+// when there is no such file.
+func modulePath(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for line := range strings.Lines(string(data)) {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.Trim(strings.TrimSpace(rest), `"`)
+		}
+	}
+	return ""
 }
 
 // checkSearch returns the problems with what search engines and link
@@ -96,12 +229,7 @@ func check(dir string) ([]string, error) {
 // stale copies of the old one in all of these, so each address under the
 // canonical one must name a file that is published.
 func checkSearch(dir, html string) []string {
-	var base string
-	for _, t := range startTags(html, "link") {
-		if strings.EqualFold(attr(t.text, "rel"), "canonical") {
-			base = attr(t.text, "href")
-		}
-	}
+	base := canonical(html)
 	switch {
 	case base == "":
 		return []string{"index.html lacks a canonical link"}
