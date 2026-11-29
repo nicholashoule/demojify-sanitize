@@ -37,19 +37,29 @@ const (
 func ContainsEmojiWith(text string, opts Options) bool {
 	// The default set is a superset of what any option removes, so text
 	// it finds clean is clean under every option.
-	if !emojiRE.MatchString(text) {
+	if indexEmoji(text) < 0 {
 		return false
 	}
-	if !opts.ScriptAware && len(opts.AllowedRanges) == 0 && !hasNonEmpty(opts.AllowedEmojis) {
+	if !keepsSome(opts) {
 		return true
 	}
 	return removeEmoji(text, opts) != text
 }
 
-// removeEmoji is the emoji-removal step of [Sanitize]. Without ScriptAware
-// it takes exactly the v1.0.0 path: [demojifyPreserving] for
-// AllowedEmojis, then [demojifyAllowed], then [Demojify].
+// keepsSome reports whether opts can keep an emoji codepoint the default
+// removes, so that finding a codepoint does not settle whether one goes.
+func keepsSome(opts Options) bool {
+	return opts.ScriptAware || len(opts.AllowedRanges) > 0 || hasNonEmpty(opts.AllowedEmojis)
+}
+
+// removeEmoji is the emoji-removal step of [Sanitize]. Text with no emoji
+// codepoint returns at once, unchanged. Otherwise, without ScriptAware it
+// takes exactly the v1.0.0 path: [demojifyPreserving] for AllowedEmojis,
+// then [demojifyAllowed], then [Demojify].
 func removeEmoji(text string, opts Options) string {
+	if indexEmoji(text) < 0 {
+		return text
+	}
 	switch {
 	case opts.ScriptAware:
 		return demojifyScriptAware(text, opts.AllowedRanges, allowedSpans(text, opts.AllowedEmojis))
@@ -70,29 +80,9 @@ func removeEmoji(text string, opts Options) string {
 // It reads the text as written, protected bytes included, so a joiner or a
 // selector beside an allowed emoji is classified by the emoji itself.
 func demojifyScriptAware(text string, allowed []*unicode.RangeTable, protected []bool) string {
-	locs := emojiRE.FindAllStringIndex(text, -1)
-	if len(locs) == 0 {
-		return text
-	}
-	var b strings.Builder
-	b.Grow(len(text))
-	last := 0
-	for _, l := range locs {
-		if l[0] < len(protected) && protected[l[0]] {
-			continue
-		}
-		r, _ := utf8.DecodeRuneInString(text[l[0]:l[1]])
-		if len(allowed) > 0 && unicode.IsOneOf(allowed, r) {
-			continue
-		}
-		if keepInScript(text, l[0], l[1], r) {
-			continue
-		}
-		b.WriteString(text[last:l[0]])
-		last = l[1]
-	}
-	b.WriteString(text[last:])
-	return b.String()
+	return removeEmojiWhere(text, func(text string, start, end int, r rune) bool {
+		return !keptByOptions(start, r, allowed, protected) && !keepInScript(text, start, end, r)
+	})
 }
 
 // keepInScript reports whether the codepoint r at text[start:end] is
@@ -126,9 +116,7 @@ func isEmojiBase(r rune) bool {
 		(r >= variationFirst && r <= presentationEmoji) {
 		return false
 	}
-	var buf [utf8.UTFMax]byte
-	n := utf8.EncodeRune(buf[:], r)
-	return emojiRE.Match(buf[:n])
+	return isEmojiRune(r)
 }
 
 // prevRune is the rune ending at text[:i], or utf8.RuneError at the start.

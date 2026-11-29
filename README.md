@@ -19,28 +19,26 @@ The [project website](https://nicholashoule.github.io/demojify-sanitize/) gives 
 - **Script-aware** -- `ScriptAware` (v1.1.0; on in `SafeOptions`) keeps the Zero Width Joiner and standardized variation selectors in Indic, CJK and mathematical text while still removing every emoji; `ContainsEmojiWith` detects under the same options
 - **Substitution** -- `Replace` maps 280 built-in emoji to readable text equivalents (e.g., `[PASS]`, `[FAIL]`); custom maps supported
 - **Metrics** -- `SanitizeReport` returns emoji count removed and bytes saved alongside the cleaned text
-- **Streaming** -- `SanitizeReader` processes `io.Reader` line by line; supports lines up to 1 MiB
+- **Streaming and byte buffers** -- `SanitizeReader` processes an `io.Reader` line by line (lines up to 1 MiB); `SanitizeBytes` and `ContainsEmojiBytes` take `[]byte` and allocate nothing when there is nothing to change
 - **JSON-aware** -- `SanitizeJSON` cleans string values only; preserves keys, numbers, booleans, null, and numeric precision
-- **Directory scanner** -- `ScanDir` / `ScanDirContext` walk an entire tree and return per-file findings; cancellation supported
-- **Safer writes** -- `SanitizeFile`, `ReplaceFile`, `WriteFinding`, and `FixDir` use a same-directory temp file and rename while preserving permissions, and detect a file changed since it was read (`ErrFileChanged`; best-effort, checked just before the rename); replacement is atomic on POSIX and best-effort on Windows
+- **Directory scanner** -- `ScanDir` / `ScanDirContext` walk an entire tree and return per-file findings; cancellation supported; `ScanDirFunc` streams them so findings do not accumulate on large trees
+- **Safer writes** -- `SanitizeFile`, `ReplaceFile`, `WriteFinding`, and `FixDir` replace a file through a temp file and rename, keep its permissions, and refuse one edited since it was read (`ErrFileChanged`); see [docs/design.md](docs/design.md#writing-files-back)
 - **CLI** -- `cmd/demojify` supports audit, strip (`-fix`), substitute (`-sub`), normalize, quiet mode, extension filter, and directory skip
 - **Zero external dependencies** -- pure stdlib; no `go.sum` required
 
 ## Installation
 
 ```bash
-go get github.com/nicholashoule/demojify-sanitize@v1.2.0
+go get github.com/nicholashoule/demojify-sanitize@v1.3.0
 ```
 
 ### CLI
 
 ```bash
-go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0
+go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
 ```
 
-```bash
-go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0 -sub
-```
+Other ways to install or run it, and every flag: [docs/cli.md](docs/cli.md).
 
 ### Quick start
 
@@ -59,64 +57,31 @@ opts.NormalizeWhitespace = true
 clean = demojify.Sanitize(text, opts)
 ```
 
-`SafeOptions`, `SanitizeSafe` and `SafeScanConfig` are the recommended path.
-The v1 defaults stay as they were (semantic versioning): a zero `Options`
-passes text through unchanged, and `DefaultOptions`, `DefaultScanConfig`
-and `ContainsEmoji` are not script-aware. They are stable, not deprecated,
-but easy to misuse; see [Options](#options).
-
-A ready-to-run CLI example lives in [cmd/demojify/main.go](cmd/demojify/main.go).
-It audits a directory tree for emoji, reports every occurrence with file, line,
-and column, and optionally rewrites affected files (`-fix`) or substitutes emoji
-with text tokens (`-sub`). Use `-skip` to exclude specific directories
-(e.g., `dist`, `build`) in addition to the defaults.
-
-```bash
-# Build once, then run the binary:
-go build -o demojify ./cmd/demojify
-./demojify -root . -sub -skip dist,build
-```
+How the recommended presets differ from the stable v1 defaults: [Options](#options).
 
 ## Integration patterns
 
-### AI response post-processing
+### AI responses and content gates
 
 ```go
 clean := demojify.SanitizeSafe(aiResponse)
-```
 
-### Content gate -- detect and clean
-
-```go
+// Accepts Indic text with joiners, refuses emoji.
 if demojify.ContainsEmojiWith(userInput, demojify.SafeOptions()) {
-	userInput = demojify.SanitizeSafe(userInput)
+	return errEmojiNotAllowed
 }
 ```
 
-### Directory scanner -- audit a repo in one call
+### Directory scanner and batch fix
 
 ```go
 cfg := demojify.SafeScanConfig()
-findings, _ := demojify.ScanDir(cfg)
-for _, f := range findings {
-	fmt.Printf("%s: has_emoji=%v\n", f.Path, f.HasEmoji)
-}
+findings, err := demojify.ScanDir(cfg)       // every finding, in walk order
+fixed, clean, err := demojify.FixDir(".", cfg) // scan and write back
 ```
 
-### Batch fix -- scan and write back in one call
-
-```go
-cfg := demojify.SafeScanConfig()
-fixed, _, err := demojify.FixDir(".", cfg)
-fmt.Printf("fixed %d file(s)\n", fixed)
-```
-
-A file edited after the scan read it is left alone: the error wraps
-`ErrFileChanged` (from v1.2.0; `WriteFinding`, `SanitizeFile` and
-`ReplaceFile` check the same way). The check runs just before the rename,
-so it catches an edit made any time up to then; an edit landing between the
-check and the rename is not seen, since no portable filesystem operation
-compares and renames atomically ([docs/design.md](docs/design.md)).
+For large trees, `ScanDirFunc` hands each finding to a callback instead of
+holding them all ([docs/performance.md](docs/performance.md#scanner-memory)).
 
 ### Substitution -- replace emoji with meaningful text
 
@@ -128,35 +93,21 @@ clean := demojify.Replace("\u2705 tests passed, \u274c build failed", repl)
 
 ### Git pre-commit hook
 
-Run the CLI from a hook to block emoji at commit time. [docs/git-hooks.md](docs/git-hooks.md)
-has the pre-built-binary and `go run` (with repogov) hooks, auto-fix,
-substitution, the Go API variant, and macOS/Linux/Windows examples.
+[docs/git-hooks.md](docs/git-hooks.md) has hooks for macOS, Linux and Windows:
+audit, auto-fix, substitution, and the Go API variant.
 
-### Streaming sanitization
-
-Process LLM token streams or HTTP chunked responses line by line without
-buffering the full input:
+### Streams, byte buffers and JSON
 
 ```go
-var out bytes.Buffer
-err := demojify.SanitizeReader(llmStream, &out, demojify.SafeOptions())
+opts := demojify.SafeOptions()
+err := demojify.SanitizeReader(llmStream, &out, opts) // line by line
+buf = demojify.SanitizeBytes(buf, opts)                // buf itself, no allocation, when clean
+js, err := demojify.SanitizeJSON(jsonBytes, opts)     // string values only
 ```
 
-Lines up to 1 MiB are supported. Longer lines return `bufio.ErrTooLong`.
-
-### JSON value sanitization
-
-Clean string values inside a JSON document while leaving keys, numbers,
-booleans, and null untouched. Never run `Sanitize` over raw JSON bytes:
-it would edit text inside keys and strings without knowing the structure.
-
-```go
-clean, err := demojify.SanitizeJSON(jsonBytes, demojify.SafeOptions())
-```
-
-Returns an error for invalid JSON and for input with trailing non-whitespace
-content after the first value (e.g., `{"a":1} trailing`). A second complete
-JSON value returns `ErrMultipleJSONValues`.
+Never run `Sanitize` over raw JSON bytes: it would edit keys and string
+contents without knowing the structure. `SanitizeJSON` cleans string values
+only ([details](docs/design.md#json-sanitization)).
 
 See [example_test.go](example_test.go) for additional runnable patterns
 (HTTP handler, pre-commit/CI, file write-back, per-occurrence matching).
@@ -172,14 +123,17 @@ Full signatures and doc comments are on
 |----------|---------|
 | `SanitizeSafe(text) string` | Recommended: `Sanitize` with `SafeOptions()` (v1.2.0) |
 | `Sanitize(text, opts) string` | Configurable pipeline: emoji removal then whitespace normalization |
-| `SanitizeFile(path, opts) (bool, error)` | Sanitize through temp-file replacement; no write when clean, `ErrFileChanged` when edited since the read (best-effort) |
+| `SanitizeBytes(b, opts) []byte` | `Sanitize` for a byte slice; returns `b` itself, without allocating, when nothing changes (v1.3.0) |
+| `SanitizeFile(path, opts) (bool, error)` | Sanitize a file in place; no write when clean |
 | `Demojify(text) string` | Strip recognized emoji-related codepoints |
 | `ContainsEmoji(text) bool` | Detect emoji presence |
 | `ContainsEmojiWith(text, opts) bool` | Detect what `Sanitize` with opts would remove (honors `ScriptAware`, `AllowedRanges`, `AllowedEmojis`); a zero `Options` answers as `ContainsEmoji` |
+| `ContainsEmojiBytes(b, opts) bool` | `ContainsEmojiWith` for a byte slice, without converting it (v1.3.0) |
 | `CountEmoji(text) int` | Count emoji codepoint occurrences |
 | `BytesSaved(text) int` | Bytes freed by emoji removal |
 | `Normalize(text) string` | Collapse redundant whitespace (preserves leading indentation) |
 | `TechnicalSymbolRanges() []*unicode.RangeTable` | Pre-built ranges for check marks, gears, etc. -- pass to `AllowedRanges` |
+| `UnicodeVersion` | Unicode version the emoji ranges were checked against: `"17.0"` (v1.3.0) |
 
 ### Reporting and streaming
 
@@ -195,7 +149,7 @@ Full signatures and doc comments are on
 | Function | Purpose |
 |----------|---------|
 | `Replace(text, repl) string` | Map emoji to text equivalents; strip unmapped remainder |
-| `ReplaceFile(path, repl) (int, error)` | Temp-file replacement; no write when clean, `ErrFileChanged` when edited since the read (best-effort) |
+| `ReplaceFile(path, repl) (int, error)` | `Replace` a file in place; no write when clean |
 | `ReplaceCount(text, repl) (string, int)` | Replace and return substitution count |
 | `FindAll(text) []string` | Distinct emoji sequences in text |
 | `FindAllMapped(text, repl) []string` | Mapped keys found in text |
@@ -207,14 +161,22 @@ Full signatures and doc comments are on
 |-----------------|---------|
 | `ScanDir(cfg) ([]Finding, error)` | Walk directory tree, return findings |
 | `ScanDirContext(ctx, cfg) ([]Finding, error)` | Context-aware scan with cancellation support |
+| `ScanDirFunc(ctx, cfg, fn) error` | Streaming scan: `fn` gets each finding as its file is scanned; none are retained (v1.3.0) |
 | `ScanFile(path, opts) (*Finding, error)` | Check a single file |
 | `FindMatchesInFile(path, repl) ([]Match, error)` | Per-occurrence match detail (line, column, context) |
-| `WriteFinding(path, f) (bool, error)` | Temp-file write-back; `ErrFileChanged` (no write) when the file changed since the scan (best-effort) |
-| `FixDir(root, cfg) (fixed, clean int, err error)` | Scan and fix an entire directory tree in one call; a file changed since the scan is skipped with `ErrFileChanged` (best-effort) |
+| `WriteFinding(path, f) (bool, error)` | Write a finding's cleaned content back |
+| `FixDir(root, cfg) (fixed, clean int, err error)` | Scan and fix an entire directory tree in one call |
 | `SafeScanConfig()` | Recommended: `DefaultScanConfig()` with `SafeOptions()` (v1.2.0) |
 | `ScanConfig` / `DefaultScanConfig()` | Scanner configuration (root, skip dirs, extensions, `MaxFileBytes` = `DefaultMaxFileBytes`, etc.) |
 | `Finding` | Path, HasEmoji, Original, Cleaned, Matches |
 | `Match` | Sequence, Replacement, Line, Column, Context |
+
+### Errors
+
+| Error | Returned by |
+|-------|-------------|
+| `ErrFileChanged` | `SanitizeFile`, `ReplaceFile`, `WriteFinding`, `FixDir` (wrapped): the file was edited since it was read, so nothing was written. Best-effort ([docs/design.md](docs/design.md#writing-files-back)) |
+| `ErrMultipleJSONValues` | `SanitizeJSON`: the input holds more than one JSON value |
 
 ### Options
 
@@ -235,20 +197,13 @@ The zero `Options` disables every step, so `Sanitize(text, Options{})` returns
 `text` unchanged: stable v1 behavior that a forgotten field turns into a silent
 pass-through. Start from `SafeOptions()` instead.
 
+`ScriptAware` is off in a zero `Options` and in `DefaultOptions` (v1
+behavior), so the Zero Width Joiner that Devanagari, Malayalam and Sinhala use
+is removed wherever it appears; `SafeOptions` turns it on
+([rules](docs/unicode-coverage.md#script-aware-removal-optionsscriptaware-v110)).
+
 `AllowedRanges` and `AllowedEmojis` can be combined. Empty strings in
 `AllowedEmojis` and empty keys in replacement maps are silently skipped.
-
-`ScriptAware` is off in a zero `Options` and in `DefaultOptions`, so v1
-callers see no change; `SafeOptions` turns it on. Without it, the Zero Width
-Joiner that Devanagari, Malayalam and Sinhala use is removed (and
-`ContainsEmoji` reports it) wherever it appears.
-
-```go
-// An input gate that accepts Indic text but refuses an emoji.
-if demojify.ContainsEmojiWith(userInput, demojify.SafeOptions()) {
-	return errEmojiNotAllowed
-}
-```
 
 ```go
 // Remove recognized emoji except rocket and thumbs-up.
@@ -259,14 +214,10 @@ clean := demojify.Sanitize(text, opts)
 
 ## Unicode emoji coverage
 
-`Demojify` strips U+2139, U+2600-U+27BF, U+1F000-U+1FAFF, ZWJ (U+200D),
-variation selectors (U+FE00-U+FE0F), tag characters (U+E0020-U+E007F), and
-related auxiliary ranges. Intentionally **not** removed: copyright, registered,
-trademark, and basic math/technical arrows. With `ScriptAware`, the joiner and
-the standardized variation selectors (U+FE00-U+FE0D) are removed only inside
-emoji sequences.
-
-Full range table: [docs/unicode-coverage.md](docs/unicode-coverage.md).
+Every emoji with default emoji presentation in Unicode 17.0 (`UnicodeVersion`)
+is removed; copyright, registered and trademark signs, technical arrows and
+all writing systems are kept. The ranges, the complete kept set, and how
+Unicode updates are handled: [docs/unicode-coverage.md](docs/unicode-coverage.md).
 
 ## Design and documentation
 
@@ -274,7 +225,8 @@ Full range table: [docs/unicode-coverage.md](docs/unicode-coverage.md).
 |----------|----------|
 | [docs/design.md](docs/design.md) | Architecture rationale: zero-dependency policy, pipeline order, error handling, temp-file write strategy |
 | [docs/replacements.md](docs/replacements.md) | Full `DefaultReplacements()` reference: all 280 entries organized by category |
-| [docs/unicode-coverage.md](docs/unicode-coverage.md) | `emojiRE` ranges, intentional exclusions (copyright, trademark, math arrows), substitution vs. stripping |
+| [docs/unicode-coverage.md](docs/unicode-coverage.md) | `emojiRE` ranges, intentional exclusions (copyright, trademark, math arrows), substitution vs. stripping, Unicode updates |
+| [docs/performance.md](docs/performance.md) | Throughput, allocations, concurrency, and scanner memory on large trees, with benchmarks |
 | [docs/cli.md](docs/cli.md) | `cmd/demojify` CLI reference: flags, exit codes, output format, examples |
 | [docs/ci.md](docs/ci.md) | CI pipeline integration: GitHub Actions, GitLab CI, test-based gates, JSON tooling |
 | [docs/git-hooks.md](docs/git-hooks.md) | Pre-commit hook integration: shell and Go examples, auto-fix, substitution |

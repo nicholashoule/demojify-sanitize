@@ -176,3 +176,75 @@ func TestSite(t *testing.T) {
 		t.Error(p)
 	}
 }
+
+// writeFiles writes each name, relative to root, with its content.
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestCheckRepoLinks(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "site")
+	writeFiles(t, root, map[string]string{
+		"go.mod":         "module github.com/o/r\n\ngo 1.24\n",
+		"docs/a.md":      "# a",
+		"site/index.htm": "",
+	})
+	html := `<a href="https://github.com/o/r/blob/main/docs/a.md#part">ok</a>` +
+		`<a href="https://github.com/o/r/tree/main/docs">dir</a>` +
+		`<a href="https://github.com/o/r/blob/main/docs/gone.md">gone</a>` +
+		`<a href="https://github.com/o/r/blob/main/../x">out</a>` +
+		`<a href="https://github.com/other/r/blob/main/gone.md">other repo</a>`
+	got := strings.Join(checkRepoLinks(dir, "index.html", html), "\n")
+	for _, want := range []string{"docs/gone.md, which is not in the repository", "links outside the repository"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("problems %q lack %q", got, want)
+		}
+	}
+	for _, unwanted := range []string{"docs/a.md", "tree/main/docs\"", "other/r"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("problems %q mention %q", got, unwanted)
+		}
+	}
+	if got := checkRepoLinks(filepath.Join(t.TempDir(), "site"), "index.html", html); got != nil {
+		t.Errorf("outside a checkout: %q, want nothing", got)
+	}
+}
+
+func TestCheckNotFound(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"images/a.svg": "<svg/>"})
+	if got := checkNotFound(dir, "https://example.com/p/"); got != nil {
+		t.Fatalf("no 404.html: %q, want nothing", got)
+	}
+	head := `<html lang="en"><head><title>x</title><meta name="viewport" content="w">`
+	sound := head + `<meta name="robots" content="noindex"><link rel="icon" href="https://example.com/p/images/a.svg"></head>` +
+		`<body><a href="https://example.com/p/">home</a><a href="#top">top</a></body></html>`
+	for _, tc := range []struct{ name, page, want string }{
+		{"sound", sound, ""},
+		{"indexable", strings.Replace(sound, `content="noindex"`, `content="index"`, 1), "lacks <meta name=\"robots\""},
+		{"canonical", strings.Replace(sound, `</head>`, `<link rel="canonical" href="https://example.com/p/"></head>`, 1), "names a canonical address"},
+		{"relative link", strings.Replace(sound, `href="https://example.com/p/images/a.svg"`, `href="images/a.svg"`, 1), "must be absolute: images/a.svg"},
+		{"root-relative link", strings.Replace(sound, `href="https://example.com/p/"`, `href="/p/"`, 1), "must be absolute: /p/"},
+		{"missing site file", strings.Replace(sound, `p/images/a.svg`, `p/images/gone.svg`, 1), "images/gone.svg"},
+		{"plain HTTP", strings.Replace(sound, `href="https://example.com/p/">home`, `href="http://example.com/">home`, 1), "404.html: plain HTTP link"},
+		{"no title", strings.Replace(sound, `<title>x</title>`, ``, 1), "404.html lacks a <title>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeFiles(t, dir, map[string]string{"404.html": tc.page})
+			got := strings.Join(checkNotFound(dir, "https://example.com/p/"), "\n")
+			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
+				t.Errorf("problems %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -4,30 +4,73 @@
 //
 // Leading indentation is always preserved; only runs after the first
 // non-whitespace byte collapse. Normalize converts CRLF and bare CR to LF and
-// operates on the whole text. tidyChangedLines is the lighter cleanup ScanDir
-// uses when NormalizeWhitespace is off: both inputs must be LF-only, and only
-// lines that differ from the original are touched.
+// operates on the whole text in one pass; text it would not change is found
+// by a byte scan (normalizedLines) and returned without allocating. The
+// pre-v1.3.0 multi-pass form (a replacer and two regexps) is kept in
+// normalize_internal_test.go as the oracle. tidyChangedLines is the lighter
+// cleanup ScanDir uses when NormalizeWhitespace is off: both inputs must be
+// LF-only, and only lines that differ from the original are touched.
 
 package demojify
 
 import (
-	"regexp"
+	"bytes"
 	"strings"
 )
 
-var (
-	// crlfReplacer normalizes Windows (CRLF) and old Mac (CR) line endings to
-	// Unix LF before any regex-based whitespace processing runs. CRLF is replaced
-	// before bare CR so that a sequence like \r\n is not double-converted.
-	crlfReplacer = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+// crlfReplacer normalizes Windows (CRLF) and old Mac (CR) line endings to
+// Unix LF for the scanner's line comparison. CRLF is replaced before bare CR
+// so that a sequence like \r\n is not double-converted.
+var crlfReplacer = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
-	// trailingSpaceRE removes trailing spaces and tabs before a newline.
-	trailingSpaceRE = regexp.MustCompile(`[ \t]+\n`)
+// isHSpace reports a space or tab, the only bytes Normalize collapses.
+func isHSpace(c byte) bool { return c == ' ' || c == '\t' }
 
-	// multiNewlineRE collapses three or more consecutive newlines to two,
-	// limiting blank lines to a single blank line between paragraphs.
-	multiNewlineRE = regexp.MustCompile(`\n{3,}`)
-)
+// isNormalized reports whether [Normalize] would return s unchanged.
+func isNormalized(s string) bool {
+	return len(strings.TrimSpace(s)) == len(s) && normalizedLines(s)
+}
+
+// isNormalizedBytes is [isNormalized] for a byte slice.
+func isNormalizedBytes(b []byte) bool {
+	return len(bytes.TrimSpace(b)) == len(b) && normalizedLines(b)
+}
+
+// normalizedLines reports whether every line of s is already in the form
+// Normalize writes: no carriage return, no tab and no run of two or more
+// spaces after a line's first non-space byte, no space or tab before a line
+// feed, and no three line feeds in a row. Each step of Normalize only removes
+// bytes or rewrites one ('\r' to '\n', '\t' to ' ') that no later step
+// restores, so Normalize(s) == s exactly when no step applies: these
+// conditions plus the TrimSpace check in [isNormalized].
+func normalizedLines[T string | []byte](s T) bool {
+	inText := false // a non-space byte has been seen on this line
+	newlines := 0
+	for i := range len(s) {
+		c := s[i]
+		switch {
+		case c == '\r':
+			return false
+		case c == '\n':
+			if i > 0 && isHSpace(s[i-1]) {
+				return false
+			}
+			if newlines++; newlines == 3 {
+				return false
+			}
+			inText = false
+			continue
+		case isHSpace(c):
+			if inText && (c == '\t' || (i+1 < len(s) && isHSpace(s[i+1]))) {
+				return false
+			}
+		default:
+			inText = true
+		}
+		newlines = 0
+	}
+	return true
+}
 
 // collapseLineSpaces collapses runs of 2+ spaces/tabs in a single line to one
 // space, but only after the first non-whitespace character. Leading
@@ -126,10 +169,65 @@ func tidyChangedLines(original, cleaned string) string {
 // character are collapsed to a single space, which breaks column-aligned
 // comments and tabular formatting. Use a formatter such as gofmt to
 // restore comment alignment in Go source files after normalizing.
+//
+// Text that is already normalized is returned as is, without allocating.
 func Normalize(text string) string {
-	text = crlfReplacer.Replace(text)
-	text = collapseInlineSpaces(text)
-	text = trailingSpaceRE.ReplaceAllString(text, "\n")
-	text = multiNewlineRE.ReplaceAllString(text, "\n\n")
-	return strings.TrimSpace(text)
+	if isNormalized(text) {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	newlines := 0 // line feeds at the end of b: at most two are written
+	for i := 0; ; {
+		// The line is text[i:j]; its break is "\r\n", "\r" or "\n".
+		j := i + strings.IndexAny(text[i:], "\r\n")
+		if j < i {
+			j = len(text)
+		}
+		line := text[i:j]
+		// Trailing spaces and tabs go (the last line's are trimmed below
+		// anyway); a line of nothing else is blank.
+		end := len(line)
+		for end > 0 && isHSpace(line[end-1]) {
+			end--
+		}
+		if end > 0 {
+			start := 0
+			for isHSpace(line[start]) {
+				start++
+			}
+			b.WriteString(line[:start]) // indentation is kept as written
+			writeCollapsed(&b, line[start:end])
+			newlines = 0
+		}
+		if j == len(text) {
+			break
+		}
+		if newlines < 2 {
+			b.WriteByte('\n')
+			newlines++
+		}
+		i = j + 1
+		if text[j] == '\r' && i < len(text) && text[i] == '\n' {
+			i++
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// writeCollapsed writes s with each run of spaces and tabs as one space.
+func writeCollapsed(b *strings.Builder, s string) {
+	for {
+		k := strings.IndexAny(s, " \t")
+		if k < 0 {
+			b.WriteString(s)
+			return
+		}
+		b.WriteString(s[:k])
+		b.WriteByte(' ')
+		for k < len(s) && isHSpace(s[k]) {
+			k++
+		}
+		s = s[k:]
+	}
 }

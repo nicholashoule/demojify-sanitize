@@ -479,3 +479,70 @@ func ExampleSafeOptions() {
 	// Output:
 	// "launch \U0001f680 now"
 }
+
+// ExampleSanitizeBytes cleans a raw UTF-8 buffer. A buffer with no emoji
+// comes back as the same slice, without a copy or an allocation.
+func ExampleSanitizeBytes() {
+	opts := demojify.SafeOptions()
+
+	clean := []byte("Copyright \u00A9 2026, no emoji here")
+	out := demojify.SanitizeBytes(clean, opts)
+	fmt.Println(&out[0] == &clean[0]) // the input slice itself
+
+	fmt.Printf("%s\n", demojify.SanitizeBytes([]byte("deploy \U0001F680 done"), opts))
+	// Output:
+	// true
+	// deploy  done
+}
+
+// ExampleContainsEmojiBytes gates a request body without converting it to
+// a string.
+func ExampleContainsEmojiBytes() {
+	body := []byte("{\"comment\":\"looks good \U0001F44D\"}")
+	fmt.Println(demojify.ContainsEmojiBytes(body, demojify.SafeOptions()))
+	// Output:
+	// true
+}
+
+// ExampleScanDirFunc handles each finding as soon as its file is scanned,
+// so a large tree's findings are never held in memory all at once.
+func ExampleScanDirFunc() {
+	dir, err := os.MkdirTemp("", "example-scandirfunc-*")
+	if err != nil {
+		fmt.Println("error:", err)
+		return
+	}
+	defer os.RemoveAll(dir)
+
+	for name, content := range map[string]string{
+		"a.md": "\u2705 done\n",
+		"b.md": "plain text\n",
+		"c.md": "\U0001F680 shipped\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			fmt.Println("error:", err)
+			return
+		}
+	}
+
+	cfg := demojify.SafeScanConfig()
+	cfg.Root = dir
+	err = demojify.ScanDirFunc(context.Background(), cfg, func(f demojify.Finding) error {
+		fmt.Printf("%s: %q\n", f.Path, f.Cleaned)
+		return nil // or write it back now: demojify.WriteFinding(...)
+	})
+	if err != nil {
+		fmt.Println("error:", err)
+	}
+	// Output:
+	// a.md: " done\n"
+	// c.md: " shipped\n"
+}
+
+// ExampleUnicodeVersion records the Unicode version a build's emoji ranges
+// were checked against.
+func ExampleUnicodeVersion() {
+	fmt.Println("emoji ranges checked against Unicode", demojify.UnicodeVersion)
+	// Output:
+	// emoji ranges checked against Unicode 17.0
+}

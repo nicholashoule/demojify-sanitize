@@ -6,8 +6,8 @@ variants are listed alongside their bare equivalents.
 
 When the map is passed to `Replace`, `ReplaceFile`, or `ScanDir` (via
 `ScanConfig.Replacements`), each sequence is substituted with the text value
-shown below. Any emoji **not** present in the map is subsequently stripped by
-`Demojify`.
+shown below. Any emoji **not** present in the map is stripped in the same
+pass, so unmapped codepoints never reach the output.
 
 ---
 ## Warning and Alerts
@@ -486,9 +486,6 @@ repl["\u2705"] = "OK"         // override an existing mapping
 
 cleaned := demojify.Replace(text, repl)
 ```
-
-Any emoji that has no entry in the map is stripped by `Demojify` after
-substitution, so unmapped codepoints never reach output.
 
 For removal coverage and intentional exclusions, see
 [Unicode emoji coverage](unicode-coverage.md).

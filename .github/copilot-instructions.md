@@ -11,17 +11,8 @@ Long-form project context lives in [README.md](../README.md) and [docs/](../docs
 
 ## File Constraints
 
-**`.github` File Limit**: All files in `.github/` must not exceed the configured line limit (see `repogov-config.json`). Use `docs/` for detailed explanations.
-
-**Handling the line limit (priority order):**
-
-1. **Refactor First** - Remove redundancy, condense verbose explanations
-2. **Move to `docs/`** - Relocate detailed content to `docs/` directory
-3. **Link, Don't Repeat** - Reference external docs instead of duplicating
-4. **Split Only When Necessary** - Only when content is a distinct concern; use cohesive files, descriptive names, and cross-references
-
-Run checks: `go run github.com/nicholashoule/repogov/cmd/repogov@latest -agent copilot`
-Re-scaffold missing files: `go run github.com/nicholashoule/repogov/cmd/repogov@latest -agent copilot init`
+Line limits, how to stay within them, and the `repogov` commands that check them:
+[rules/governance.md](rules/governance.md).
 
 ## File Naming Conventions
 
@@ -34,5 +25,5 @@ Re-scaffold missing files: `go run github.com/nicholashoule/repogov/cmd/repogov@
 ## Repository Conventions
 
 - Follow existing code style and patterns
-- Keep files within configured line limits (see repogov-config.json)
+- Keep files within their line limits ([rules/governance.md](rules/governance.md))
 - Write tests for new functionality

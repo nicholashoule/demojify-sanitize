@@ -50,6 +50,9 @@ jobs:
       - name: Test (CLI integration)
         run: go test github.com/nicholashoule/demojify-sanitize/cmd/demojify -v -race
 
+      - name: Test (driver example)
+        run: go test ./docs/examples/driver -race
+
       - name: "CRLF line-ending preservation"
         if: matrix.go-version == 'stable'
         run: go test -v -race -run "TestScanDirPreservesCRLF" github.com/nicholashoule/demojify-sanitize

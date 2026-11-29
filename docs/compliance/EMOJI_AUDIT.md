@@ -1,8 +1,10 @@
 # Emoji Substitution Audit
 
-**Last reviewed**: 2026-09-14
+**Last reviewed**: 2026-11-29
 **Map version**: `DefaultReplacements()` 280 entries, 24 source categories
 **Source**: [`replacements.go`](../../replacements.go)
+**Scope**: substitution only. What is removed is in
+[unicode-coverage.md](../unicode-coverage.md).
 
 ---
 
@@ -35,7 +37,7 @@ the primary origin: `agent` (AI output), `gitmoji` (gitmoji.dev convention),
 | 5 | Favorites and Highlights | P0 | 9 | `[FEATURED]` `[TIP]` `[NOTIFICATION]` `[PINNED]` `[KEY]` `[LOCKED]` `[UNLOCKED]` | agent |
 | 6 | Cloud and Deployment | P0 | 26 | `[CLOUD]` `[REPORT]` `[GROWTH]` `[DECLINE]` `[DOCS]` `[GUIDE]` `[NOTE]` `[DIR]` `[FOLDER]` `[SEARCH]` `[SECURITY]` `[CONFIG]` `[SETTINGS]` `[BUILD]` `[TARGET]` `[DESIGN]` `[CODE]` `[SERVER]` `[NETWORK]` `[GLOBAL]` `[MAP]` `[SEE]` | agent |
 | 7 | Project and Issue Tracking | P1 | 29 | `[BUG]` `[BREAKING]` `[CONSTRUCTION]` `[TEST]` `[RELEASE]` `[TAG]` `[CLEANUP]` `[LINK]` `[COMMENT]` `[ANNOUNCE]` `[APPROVED]` `[REJECTED]` `[PLUGIN]` `[AWARD]` `[CLIPBOARD]` `[TRASH]` `[ATTACHMENT]` `[GIFT]` `[GEM]` | gitmoji |
-| 8 | Community and Contributors | P1 | 32 | `[HOTFIX]` `[MERGE]` `[RETRY]` `[UPGRADE]` `[DOWNGRADE]` `[PROTECTED]` `[BOT]` `[CONTRIB]` `[USER]` `[USERS]` `[THANKS]` `[FILE]` `[EMAIL]` `[SPONSOR]` `[GLOBAL]` `[BACK]` `[FORWARD]` `[MUTE]` `[SEE]` `[STATUS]` | readme, gitmoji |
+| 8 | Community and Contributors | P1 | 32 | `[HOTFIX]` `[MERGE]` `[RETRY]` `[UPGRADE]` `[DOWNGRADE]` `[UP]` `[DOWN]` `[PROTECTED]` `[BOT]` `[CONTRIB]` `[USER]` `[USERS]` `[THANKS]` `[FILE]` `[EMAIL]` `[SPONSOR]` `[GLOBAL]` `[BACK]` `[FORWARD]` `[MUTE]` `[SEE]` `[STATUS]` | readme, gitmoji |
 | 9 | Status Indicators | P1 | 15 | `[PENDING]` `[TIMER]` `[REFRESH]` `[LOADING]` `[UP]` `[DOWN]` `[NEXT]` `[PREV]` `[SEE]` `[FROM]` `[SELECTED]` | readme |
 | 10 | Severity (colored circles) | P2 | 7 | `[ERROR]` `[WARNING]` `[CAUTION]` `[OK]` `[INFO]` `[INACTIVE]` | readme, agent |
 | 11 | Stop and Prohibition | P2 | 3 | `[STOP]` `[NO ENTRY]` `[PROHIBITED]` | readme |
@@ -52,6 +54,10 @@ the primary origin: `agent` (AI output), `gitmoji` (gitmoji.dev convention),
 | 22 | Scissors / Removed | P1 | 2 | `[REMOVED]` | gitmoji |
 | 23 | Deprecated | P1 | 2 | `[DEPRECATED]` | agent, changelog |
 | 24 | Flags | P2 | 27 | `[FLAG]` | gitmoji, readme |
+
+Every category is substituted in full except Flags, which maps common flags
+only (see [Known Gaps](#known-gaps)). The entries of each category are listed
+in [replacements.md](../replacements.md).
 
 ---
 
@@ -109,8 +115,8 @@ Issue Tracking and Community categories.
 | construction sign | U+1F6A7 | `:construction:` -- WIP | `[CONSTRUCTION]` | covered |
 | test tube | U+1F9EA | `:test_tube:` | `[TEST]` | covered |
 | building construction | U+1F3D7 | `:building_construction:` | `[BUILD]` | covered |
-| black up-pointing double triangle | U+2B06 | `:arrow_up:` -- upgrade deps | `[UP]` | covered |
-| black down-pointing double triangle | U+2B07 | `:arrow_down:` -- downgrade deps | `[DOWN]` | covered |
+| upwards black arrow | U+2B06 | `:arrow_up:` -- upgrade deps (with U+FE0F, as gitmoji writes it: `^`) | `[UP]` | covered |
+| downwards black arrow | U+2B07 | `:arrow_down:` -- downgrade deps (with U+FE0F: `v`) | `[DOWN]` | covered |
 
 ---
 
@@ -130,7 +136,10 @@ Issue Tracking and Community categories.
 3. **Unicode CLDR / Emoji Charts** — Use the
    [Unicode emoji charts](https://unicode.org/emoji/charts/full-emoji-list.html) to look up a
    codepoint. Any emoji in block U+1F000–U+1FAFF not yet in the map is
-   stripped silently -- add it to the P2/P3 backlog.
+   stripped silently -- add it to the P2/P3 backlog. After a Unicode release,
+   follow "Updating to a new Unicode version" in
+   [unicode-coverage.md](../unicode-coverage.md) first: it confirms what is
+   removed; this audit then decides what is substituted.
 
 4. **Programmatic check**:
 
@@ -143,56 +152,19 @@ stripped := demojify.Demojify(string(r)) == ""
 fmt.Printf("substituted=%v token=%q stripped=%v\n", substituted, token, stripped)
 ```
 
-### How to add a new entry
+### How to add entries
 
-1. Add the entry to `DefaultReplacements()` in `replacements.go`, in the
+1. Add each entry to `DefaultReplacements()` in `replacements.go`, in the
    appropriate category comment block (add a new block if needed).
 2. Add a test row to `TestDefaultReplacementsEntries` in `replacements_test.go`.
 3. Add the codepoint row to the matching section in `docs/replacements.md`.
-4. Update the **Category Summary** and **AI Agent Inventory** tables in this
-   file: increment entry count, add any new token label, confirm coverage.
-5. Update the exact map count and the **Last reviewed** date.
-6. Run `go test ./...` -- the repo tests enforce that no doc file contains
-   live emoji.
-
-### How to update this audit after a batch addition
-
-```
-go test -run TestDefaultReplacements ./...  # confirm map entries and count
-go test -run TestRepo ./...                 # confirm docs are emoji-clean
-```
-Then update the entry counts in Category Summary and this file's header.
-
----
-
-## Audit Status by Category
-
-| Category | Tier | Substituted | Notes |
-|----------|------|-------------|-------|
-| Warning and Alerts | P0 | yes | Full coverage including FE0F variant |
-| Status Symbols | P0 | yes | Covers common CI check/cross/clock symbols |
-| Information | P0 | yes | U+2139 and FE0F variant |
-| CI/CD Workflow | P0 | yes | Added U+1F6A8 `[ALERT]` and U+1FA79 `[PATCH]` as of 2026-03-23 |
-| Favorites and Highlights | P0 | yes | Star, fire, lightning, bookmark star |
-| Cloud and Deployment | P0 | yes | Added U+1F449 `[SEE]` as of 2026-03-23 |
-| Project and Issue Tracking | P1 | yes | Curated gitmoji-oriented symbols |
-| Community and Contributors | P1 | yes | CONTRIBUTING, bot, handshake, globe, nav hooks |
-| Status Indicators | P1 | yes | Pending/loading/directional status flags |
-| Severity (colored circles) | P2 | yes | Full 7-entry set (red/orange/yellow/green/blue/black/white) |
-| Stop and Prohibition | P2 | yes | Road sign and entry-forbidden emoji |
-| Platform and Language Indicators | P2 | yes | Whale/penguin/snake/crab/hamster |
-| Colored Squares | P2 | yes | Large colored squares as status badges |
-| Arrows | P2 | yes | Basic 4-direction + diagonal; ASCII text tokens |
-| Media Controls | P3 | yes | Pause/stop/record/next/previous/skip buttons |
-| Heart Variants | P3 | yes | 15 colored/decorative hearts; all map to `[HEART]` |
-| Math Operators | P3 | yes | Inequality and approximation symbols |
-| Geometric Shapes | P3 | yes | Small/medium squares, diamonds, circles |
-| Checkboxes | P3 | yes | Markdown-task-list style tokens |
-| Common Dingbats | P3 | yes | Heart suit, bullets, diamond suit |
-| Calendar and Date Indicators | P2 | yes | Calendar and date tokens |
-| Scissors / Removed | P1 | yes | Bare and FE0F scissors forms |
-| Deprecated | P1 | yes | Headstone and name-badge forms |
-| Flags | P2 | partial | 27 common, ZWJ, subdivision, and regional-indicator sequences |
+4. In this file, update the **Map version** count, the **Category Summary**
+   row (entries, token labels), the **AI Agent Inventory** if agents emit the
+   emoji, the **Known Gaps** table if a gap is resolved, and the
+   **Last reviewed** date.
+5. Run `go test -run 'TestDefaultReplacements|TestRepo' ./...`: it confirms
+   the map entries and count, and that every doc, this one included, is
+   emoji-clean.
 
 ---
 
@@ -200,11 +172,13 @@ Then update the entry counts in Category Summary and this file's header.
 
 | Issue | Codepoints | Priority | Detail |
 |-------|-----------|----------|--------|
-| Keycap substitution | digit + U+FE0F + U+20E3 | **High** | Keycaps are detected and stripped; adding sequence mappings would preserve their numeric meaning as `1.`, `2.`, and so on. |
+| Keycap substitution | digit + U+FE0F + U+20E3 | Low | Unmapped: removal already leaves the base character ([unicode-coverage.md](../unicode-coverage.md#how-multi-codepoint-sequences-are-handled)), so a mapping (`1.`, `2.`) would only add list punctuation. |
+| Text-default symbols outside the ranges | U+2049, U+2194–U+2199, U+2328 | Low | Unmapped, and kept by removal ([unicode-coverage.md](../unicode-coverage.md#emoji-that-default-to-text-outside-the-matched-blocks)), so they pass through `Replace` as text. The other kept symbols, U+203C, U+21A9 and U+21AA, are mapped (`[ALERT]`, `[BACK]`, `[FORWARD]`). |
+| Arrow tokens differ by form | U+2B06, U+2B07, U+27A1, U+2B05 | Low | Bare, they map to `[UP]` `[DOWN]` `[NEXT]` `[PREV]`; with U+FE0F, the form gitmoji and agents emit, to `^` `v` `->` `<-`. Unifying them would change `Replace` output, so it waits for a major version. |
 | Code fence passthrough | any | Low | Emoji inside Markdown fenced code blocks are not distinguished from prose; no Markdown-aware mode. Acceptable by design; use a preprocessor if needed. |
 | Skin-tone modifier sequences | U+1F3FB–U+1F3FF | Low | ZWJ+skin-tone combos are stripped codepoint-by-codepoint; no substitution token. Rare in technical documentation. |
 | Unmapped flag sequences | U+1F1E0–U+1F1FF pairs | Low | The map substitutes 17 country pairs plus common and subdivision flags; other regional-indicator pairs are stripped. |
-| Emoji 17.0+ additions | various | Low | Add on demand when observed in generated content. |
+| New emoji (after Unicode 17.0) | various | Low | Unmapped until observed in generated content, then added. How they are removed meanwhile: [unicode-coverage.md](../unicode-coverage.md#unicode-versions-and-updates). |
 
 ---
 
@@ -212,19 +186,6 @@ Then update the entry counts in Category Summary and this file's header.
 
 1. The source of truth is `DefaultReplacements()` in [`replacements.go`](../../replacements.go).
 2. New emoji are added when observed in real-world AI output, READMEs, or gitmoji convention lists.
-3. Each new map entry must have a corresponding test row in [`replacements_test.go`](../../replacements_test.go).
-4. Token labels follow `[ALLCAPS]` bracket convention. Bare ASCII tokens (`->`, `<3`) are used where the text equivalent is universally understood without brackets.
-5. Multiple emoji mapping to the same token (`[HEART]`, `[TOOLS]`) is intentional -- the goal is machine-readable text, not round-trip fidelity.
-6. The `TestRepo` suite enforces that all files under `docs/` and the repo root are emoji-clean after `SanitizeFile` -- this acts as a continuous integration gate on the audit itself.
-
----
-
-## Updating This File
-
-After any addition to `DefaultReplacements()`:
-
-1. Update the exact entry count in the **Map version** header above.
-2. Update the **Category Summary** row for the affected category.
-3. Add new token labels to the **Token labels** column.
-4. Update the **Known Gaps** table if the addition resolves a gap.
-5. Update the **Last reviewed** date.
+3. Token labels follow `[ALLCAPS]` bracket convention. Bare ASCII tokens (`->`, `<3`) are used where the text equivalent is universally understood without brackets.
+4. Multiple emoji mapping to the same token (`[HEART]`, `[TOOLS]`) is intentional -- the goal is machine-readable text, not round-trip fidelity.
+5. Removal coverage is checked separately against the Unicode data (`TestUnicodeEmojiData`); a codepoint can be removed without being substituted, never the reverse for emoji.

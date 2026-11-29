@@ -7,7 +7,8 @@ This document describes which Unicode codepoints `Demojify` (and by extension
 
 `Demojify` removes every codepoint matched by the internal `emojiRE` regex.
 The regex is a character class covering the Unicode emoji/pictographic
-assignments through Unicode 17.
+assignments through Unicode 17.0 (`UnicodeVersion`; see
+[Unicode versions and updates](#unicode-versions-and-updates)).
 
 | Range | Description |
 |-------|-------------|
@@ -37,6 +38,14 @@ assignments through Unicode 17.
 | U+E0020–U+E007F | Tags block (tag characters used in subdivision flag sequences: England, Scotland, Wales) |
 | U+FE00–U+FE0F | Variation Selectors 1–16 (the FE0F emoji presentation selector) |
 
+U+2600–U+27BF and U+1F000–U+1FAFF are matched whole. That is what removes
+emoji Unicode adds later without a new release, and it also removes about
+1,460 codepoints in those blocks that Unicode does not mark as emoji: Mahjong
+and domino tiles, playing cards, enclosed alphanumerics such as circled and
+parenthesized letters, alchemical symbols, extended geometric shapes,
+supplemental arrows, chess symbols, and dingbats such as U+2713 (check mark).
+`TechnicalSymbolRanges` keeps the technical ones most often wanted.
+
 ### How multi-codepoint sequences are handled
 
 The regex matches and removes individual codepoints. It does not understand
@@ -48,7 +57,15 @@ multi-codepoint sequences as atomic units. This means:
   U+E007F] (England) is also stripped completely because both U+1F3F4
   (Waving Black Flag) and the U+E0020–U+E007F tag range are covered.
 - Skin-tone modifier codepoints (U+1F3FB–U+1F3FF) fall within U+1F000–U+1FAFF
-  and are stripped.
+  and are stripped, with their base or alone. Hair components
+  (U+1F9B0–U+1F9B3) go with the rest of their ZWJ sequence.
+- A flag is a pair of regional indicators (U+1F1E6–U+1F1FF); both are in
+  U+1F000–U+1FAFF, so the flag is removed whole, and so is a lone indicator.
+- A keycap (a digit, `#` or `*`, then U+FE0F and U+20E3) keeps its base: the
+  selector and U+20E3 are removed, so the keycap for one becomes `1`.
+
+`TestUnicodeEmojiSequences` in [unicode_data_test.go](../unicode_data_test.go)
+pins each of these cases, with and without `ScriptAware`.
 
 The only artifact this can leave is whitespace between the words that
 surrounded the emoji. Use `Normalize` (or `-normalize` in the CLI) to clean
@@ -98,7 +115,9 @@ The following codepoints are explicitly out of scope.
 | U+2122 | TM | Trademark symbol -- legally significant |
 
 Removing these from a legal notice, license file, or product documentation
-would corrupt the document's meaning.
+would corrupt the document's meaning. They need no allow list. Written with
+the emoji presentation selector, the selector is removed and the plain sign
+stays: U+00A9 U+FE0F becomes U+00A9.
 
 ### Mathematical and technical arrows
 
@@ -113,6 +132,41 @@ which predates emoji and is used extensively in academic and technical writing.
 Note that `DefaultReplacements()` maps U+2192 (`->`) and related arrows so
 they can be substituted in documentation pipelines via `Replace`/`-sub`. This
 is opt-in: `Demojify` alone does not touch them.
+
+### Emoji that default to text, outside the matched blocks
+
+Unicode marks a few symbols in the punctuation, arrow and technical blocks as
+emoji, though they display as text unless followed by U+FE0F. They are kept;
+a following U+FE0F is removed, so each is left in its text form.
+
+| Codepoint | Symbol |
+|-----------|--------|
+| U+203C | Double exclamation mark |
+| U+2049 | Exclamation question mark |
+| U+2194–U+2199 | Left-right, up-down and diagonal arrows |
+| U+21A9–U+21AA | Arrows with hook |
+| U+2328 | Keyboard |
+| U+0023, U+002A, U+0030–U+0039 | `#`, `*` and the digits: keycap bases |
+
+Which of them `DefaultReplacements()` substitutes:
+[compliance/EMOJI_AUDIT.md](compliance/EMOJI_AUDIT.md#known-gaps).
+
+U+1FC00–U+1FFFD, unassigned codepoints Unicode reserves for future
+pictographs, are not matched either. Together with the legal signs above,
+this is the complete list of emoji `Demojify` keeps in Unicode 17.0:
+`TestUnicodeEmojiData` fails if one is removed or another is kept.
+
+To keep the emoji form of a keycap rather than its base character, list the
+sequences in `AllowedEmojis`. `AllowedRanges` cannot do it: it keeps a
+codepoint everywhere, so allowing U+FE0F or U+20E3 would keep them after
+every emoji.
+
+```go
+opts := demojify.SafeOptions()
+for _, base := range "0123456789#*" {
+	opts.AllowedEmojis = append(opts.AllowedEmojis, string([]rune{base, 0xFE0F, 0x20E3}))
+}
+```
 
 ### All non-emoji Unicode scripts and blocks
 
@@ -132,12 +186,9 @@ not removed.
 
 `Demojify` and `Sanitize` always strip; neither consults a replacement map.
 To preserve meaning, use `DefaultReplacements()` with `Replace`, `ReplaceFile`,
-or `ScanConfig.Replacements`. Each substitutes mapped sequences and then strips
-any residual unmapped emoji in the same pass, so no separate `Demojify` call is
-needed.
-
-The `-sub` flag in the CLI does exactly this: substitutes known emoji with text
-tokens, then removes any residual unmapped codepoints.
+or `ScanConfig.Replacements` (the CLI's `-sub`). Each substitutes mapped
+sequences and then strips any residual unmapped emoji in the same pass, so no
+separate `Demojify` call is needed.
 
 With `Options.ScriptAware` (on in `SafeScanConfig`, and so in the CLI),
 `ScanConfig.Replacements` strips only what script-aware removal would: an
@@ -145,34 +196,7 @@ unmapped joiner or variation selector that shapes script text is kept, and
 `Finding.Matches` does not list it. `Replace` and `ReplaceFile` take no
 `Options` and strip it as by default.
 
-`DefaultReplacements()` covers 280 codepoint sequences across 24 categories:
-
-1. Warning and Alerts
-2. Status Symbols
-3. Information
-4. CI/CD Workflow
-5. Favorites and Highlights
-6. Cloud and Deployment
-7. Project and Issue Tracking
-8. Community and Contributors
-9. Status Indicators
-10. Severity (colored circles)
-11. Stop and Prohibition
-12. Platform and Language Indicators
-13. Colored Squares
-14. Arrows
-15. Media Controls
-16. Heart Variants
-17. Math Operators
-18. Geometric Shapes
-19. Checkboxes
-20. Common Dingbats
-21. Calendar and Date Indicators
-22. Scissors / Removed
-23. Deprecated
-24. Flags
-
-See [replacements.md](replacements.md) for the full substitution table.
+The 280 mapped sequences, by category: [replacements.md](replacements.md).
 
 ## Checking coverage programmatically
 
@@ -183,3 +207,33 @@ removed := demojify.Demojify(string(r)) == ""
 // Check whether text contains any removable codepoints:
 hasEmoji := demojify.ContainsEmoji(text)
 ```
+
+## Unicode versions and updates
+
+The ranges are hex literals in `emojiRE`, not Go's `unicode` tables (which
+are still at Unicode 15.0 in Go 1.26), so results do not change with the Go
+toolchain. `UnicodeVersion` names the Unicode release the ranges were last
+checked against: `"17.0"`.
+
+- **New emoji are covered on arrival** when they land in a matched block.
+  Every emoji Unicode 13.0 through 17.0 added falls in U+1F000–U+1FAFF, so a
+  build removes emoji assigned after it was released.
+- **Pinning the module version pins what is removed.** The ranges change only
+  in a minor release, listed in the CHANGELOG. There is no option to select an
+  older Unicode version: the matched set is the same whatever version the
+  input was written against.
+- **Each Unicode release (yearly, in September) is checked** against the
+  official data file, `testdata/emoji-data.txt`, by `TestUnicodeEmojiData`:
+  every emoji with default emoji presentation must be removed, and the kept
+  set must be exactly the one listed above.
+
+### Updating to a new Unicode version
+
+1. `go run scripts/emojidata.go 18.0.0` -- downloads `emoji-data.txt` for that
+   version into `testdata/`, dropping the comments that hold emoji glyphs.
+2. `go test -run TestUnicodeEmojiData .` -- each failure names a codepoint.
+3. For each: extend `emojiRE` (and the table above), or add it to the kept
+   lists in `unicode_data_test.go` and to this document.
+4. Set `UnicodeVersion` to the new version, then run `go test ./...`.
+5. Record the change in the CHANGELOG, and review
+   [compliance/EMOJI_AUDIT.md](compliance/EMOJI_AUDIT.md) for substitutions.

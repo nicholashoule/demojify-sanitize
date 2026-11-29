@@ -40,18 +40,13 @@ jobs:
 
       - name: Audit for emoji
         run: >
-          go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0
+          go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
           -root . -exts .go,.md,.txt,.yaml,.yml,.json
 ```
 
-Two deliberate choices in that step:
-
-- **Pin the version** (`@v1.2.0`, not `@latest`) so the gate's behavior only
-  changes when you choose to upgrade it.
-- **Scope with `-exts`** to the text file types your repository authors.
-  Compressed and binary assets are already skipped by the built-in
-  `SkipExtensions` denylist, but an explicit allowlist keeps the audit fast
-  and makes the gate's coverage obvious in the workflow file.
+Pin the version (`@v1.3.0`, not `@latest`) so the gate's behavior only
+changes when you choose to upgrade it. `-exts` is explained under
+[Choosing scope](#choosing-scope).
 
 ## CLI gate: GitLab CI
 
@@ -61,7 +56,7 @@ emoji-gate:
   image: golang:1.24
   script:
     - >
-      go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0
+      go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
       -root . -exts .go,.md -quiet
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -73,11 +68,11 @@ report in the log when the gate fails.
 
 ## CLI gate: any CI system
 
-Every CI system that can run a shell command can run the gate; only the exit
-code matters (`0` clean, `1` findings, `2` usage error):
+Every CI system that can run a shell command can run the gate; only the
+[exit code](cli.md#exit-codes) matters:
 
 ```sh
-go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0 -root . -exts .go,.md
+go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 -root . -exts .go,.md
 ```
 
 To auto-correct instead of failing, substitute emoji with text tokens and let
@@ -108,11 +103,10 @@ import (
 )
 
 // TestRepoEmojiClean fails when any production source or documentation
-// file contains emoji, and names each offending file. Test files are
-// exempt by default (DefaultScanConfig exempts *_test.go), so emoji used
-// as test input data never trips the gate.
+// file contains emoji, and names each offending file. *_test.go files are
+// exempt, so emoji used as test input data never trips the gate.
 func TestRepoEmojiClean(t *testing.T) {
-	cfg := demojify.DefaultScanConfig()
+	cfg := demojify.SafeScanConfig()
 	cfg.Root = "."
 	cfg.Extensions = []string{".go", ".md"}
 
@@ -148,19 +142,19 @@ Example: turn findings into GitHub Actions error annotations, which surface
 inline on the pull request diff:
 
 ```sh
-go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.2.0 -root . -json |
+go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 -root . -json |
   jq -r '.findings[] | .path as $p | .matches[] |
     "::error file=\($p),line=\(.line),col=\(.column)::emoji found (replace with \(.replacement // "removal"))"'
 ```
 
-The JSON schema is documented in [cli.md](cli.md#json-output) and is a
-stable API -- prefer it over parsing the text output.
+Schema and stability guarantee: [cli.md](cli.md#json-output).
 
 ## Choosing scope
 
 - `-exts .go,.md` (or your project's text types) keeps the gate focused and
-  fast; the built-in skip list already excludes binaries, archives, minified
-  assets, and media.
+  fast, and makes its coverage obvious in the workflow file; the built-in
+  skip list ([cli.md](cli.md#default-scan-behavior)) already excludes
+  binaries, archives, minified assets, and media.
 - Test files are exempt by default because they legitimately contain emoji
   as input data. To scan them too, clear the exemption:
   `cfg.ExemptSuffixes = nil` (library) -- the binary/minified protection in
