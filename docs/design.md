@@ -310,7 +310,7 @@ escape `root` through `..` components or symlinks.
 nothing, so a scan error never leaves a tree half fixed. The cost is memory:
 a `Finding` holds its file twice (`Original` is what the stale-write check
 compares against). `ScanDirFunc` (v1.3.0) runs the same walk but hands each
-finding to a callback, which can write it back at once with flat memory
+finding to a callback, which can write it back at once so findings never accumulate
 ([performance.md](performance.md#scanner-memory)).
 
 `ScanConfig.MaxFileBytes` bounds the read itself, not only the size check: the

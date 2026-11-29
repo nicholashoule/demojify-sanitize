@@ -31,9 +31,11 @@
 //
 // [SanitizeBytes] and [ContainsEmojiBytes] (v1.3.0) take a []byte and return
 // the input itself, without allocating, when there is nothing to change.
-// Every function is linear in its input, and text with no emoji codepoint
-// costs one byte scan and no allocation. [UnicodeVersion] names the Unicode
-// release the emoji ranges were checked against.
+// Emoji scans are linear in the input; a custom replacement key or allowed
+// emoji adds a factor of its length. Text with no emoji codepoint, and no
+// whitespace to normalize when NormalizeWhitespace is on, costs one byte
+// scan and no allocation. [UnicodeVersion] names the Unicode release the
+// emoji ranges were checked against.
 //
 // # Emoji substitution
 //
@@ -48,7 +50,7 @@
 //
 // [ScanFile], [ScanDir], and [ScanDirContext] return a [Finding] for each
 // file whose content would change; [ScanDirFunc] passes each one to a
-// callback instead, so memory stays flat on large trees. The walk is
+// callback instead, so findings do not accumulate on large trees. The walk is
 // sequential, on the calling goroutine. [FindMatchesInFile] and
 // [ScanConfig.CollectMatches] add per-occurrence [Match] detail.
 // [SanitizeFile], [ReplaceFile], [WriteFinding], and [FixDir] provide

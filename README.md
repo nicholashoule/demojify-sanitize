@@ -19,9 +19,9 @@ The [project website](https://nicholashoule.github.io/demojify-sanitize/) gives 
 - **Script-aware** -- `ScriptAware` (v1.1.0; on in `SafeOptions`) keeps the Zero Width Joiner and standardized variation selectors in Indic, CJK and mathematical text while still removing every emoji; `ContainsEmojiWith` detects under the same options
 - **Substitution** -- `Replace` maps 280 built-in emoji to readable text equivalents (e.g., `[PASS]`, `[FAIL]`); custom maps supported
 - **Metrics** -- `SanitizeReport` returns emoji count removed and bytes saved alongside the cleaned text
-- **Streaming and byte buffers** -- `SanitizeReader` processes an `io.Reader` line by line (lines up to 1 MiB); `SanitizeBytes` and `ContainsEmojiBytes` take `[]byte` and allocate nothing for clean input
+- **Streaming and byte buffers** -- `SanitizeReader` processes an `io.Reader` line by line (lines up to 1 MiB); `SanitizeBytes` and `ContainsEmojiBytes` take `[]byte` and allocate nothing when there is nothing to change
 - **JSON-aware** -- `SanitizeJSON` cleans string values only; preserves keys, numbers, booleans, null, and numeric precision
-- **Directory scanner** -- `ScanDir` / `ScanDirContext` walk an entire tree and return per-file findings; cancellation supported; `ScanDirFunc` streams them so memory stays flat on large trees
+- **Directory scanner** -- `ScanDir` / `ScanDirContext` walk an entire tree and return per-file findings; cancellation supported; `ScanDirFunc` streams them so findings do not accumulate on large trees
 - **Safer writes** -- `SanitizeFile`, `ReplaceFile`, `WriteFinding`, and `FixDir` replace a file through a temp file and rename, keep its permissions, and refuse one edited since it was read (`ErrFileChanged`); see [docs/design.md](docs/design.md#writing-files-back)
 - **CLI** -- `cmd/demojify` supports audit, strip (`-fix`), substitute (`-sub`), normalize, quiet mode, extension filter, and directory skip
 - **Zero external dependencies** -- pure stdlib; no `go.sum` required

@@ -302,7 +302,9 @@ func ReplaceCount(text string, replacements map[string]string) (string, int) {
 // unmapped emoji codepoints found by [emojiRE]. This mirrors the matching
 // behavior of [Replace] without building intermediate strings for each key.
 // Keys are bucketed by first byte, as in [applyReplacer], and each position
-// is checked with [emojiLen], so the scan is linear in len(text).
+// is checked with [emojiLen], so the scan costs len(text) times the length of
+// the keys compared at a position: linear for short keys such as those of
+// [DefaultReplacements].
 func countWithKeys(text string, keys []string) int {
 	var byFirst [256][]string
 	for _, k := range keys {

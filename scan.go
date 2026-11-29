@@ -306,9 +306,11 @@ func ScanDirContext(ctx context.Context, cfg ScanConfig) ([]Finding, error) { //
 // ScanDirFunc walks cfg.Root as [ScanDirContext] does but, instead of
 // collecting findings, calls fn with each one as soon as its file has been
 // scanned, in the order [ScanDir] would return them. No finding is kept
-// after fn returns, so memory stays bounded by the file being scanned
-// (plus whatever fn keeps) instead of growing with the number of findings:
-// each [Finding] holds its file twice, as Original and Cleaned.
+// after fn returns, so findings do not accumulate: one is live at a time,
+// holding its file twice (as Original and Cleaned) and, with
+// [ScanConfig.CollectMatches], its Matches, plus whatever fn keeps. The walk
+// itself holds what [filepath.WalkDir] holds, the entries of each directory
+// on the current path, so a very wide directory still costs memory.
 //
 // A non-nil error from fn stops the walk and is returned. As with
 // [filepath.WalkDir], [filepath.SkipAll] stops the walk and ScanDirFunc

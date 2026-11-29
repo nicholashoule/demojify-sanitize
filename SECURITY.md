@@ -44,11 +44,15 @@ a caller that forgets to set it sanitizes nothing. Use `SanitizeSafe`,
 
 Shared security properties:
 
-- **Algorithmic complexity:** every function runs in time linear in its input
- (since v1.3.0). Through v1.2.0 the substitution and match-collection walks
- were quadratic, so a crafted input of a few hundred KiB could stall them for
- minutes ([affected functions](docs/performance.md#linear-time-on-untrusted-input));
- upgrade if you pass untrusted input to them. No regexp runs on input: the one pattern,
+- **Algorithmic complexity:** every emoji scan runs in time linear in its
+ input (since v1.3.0). Through v1.2.0 the substitution and match-collection
+ walks were quadratic, so a crafted input of a few hundred KiB could stall
+ them for minutes ([affected functions](docs/performance.md#linear-time-on-untrusted-input));
+ upgrade if you pass untrusted input to them. Replacement keys and
+ `AllowedEmojis` strings are compared at each position, so their length
+ multiplies the cost, and replacement values multiply the output: keep
+ custom maps and allow lists short, and do not take them from untrusted
+ input ([details](docs/performance.md#properties)). No regexp runs on input: the one pattern,
  which defines the emoji class, is compiled at init only to build a lookup
  table.
 - **Memory exhaustion:** Passing extremely large strings causes memory use

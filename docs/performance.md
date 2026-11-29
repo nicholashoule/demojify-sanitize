@@ -10,11 +10,18 @@ Matching scans bytes against a lookup table read from the emoji pattern
 (the mechanism and why: [design.md](design.md#emoji-matching-one-class-a-derived-table)).
 Three properties follow:
 
-- **Linear time.** Every function is linear in the input length, including
+- **Linear time.** Every emoji scan is linear in the input length, including
   the per-position walks of `Replace`, `ReplaceCount`, `ReplaceFile`, and the
-  scanner's `Replacements` and `CollectMatches` paths.
-- **Clean input is free.** Text with no emoji codepoint is returned as is,
-  with no allocation (see [Allocations](#allocations)).
+  scanner's `Replacements` and `CollectMatches` paths. A replacement key or
+  an `AllowedEmojis` string is also compared wherever it could start, which
+  adds a factor of its length: with `DefaultReplacements`, whose keys are a
+  few bytes, the cost is linear, but a custom key that grows with the input
+  makes it quadratic, and `Replace` output grows with the replacement
+  values. Keep custom keys, allow lists and values short, and out of
+  untrusted hands.
+- **Clean input is free.** Text with no emoji codepoint, and no whitespace to
+  normalize when `NormalizeWhitespace` is on, is returned as is, with no
+  allocation (see [Allocations](#allocations)).
 - **Removal allocates once.** The result is built in one buffer, however
   many emoji the text holds.
 
@@ -45,17 +52,18 @@ for a match, so `Replace`, `ReplaceCount`, `ReplaceFile`, and the scanner with
 `Replacements` or `CollectMatches` (the CLI sets both for `-sub`) took time
 quadratic in the input. `ReplaceCount` on 64 KiB of ASCII ending in one emoji
 took 21.5 seconds; on 1 MiB, the `DefaultMaxFileBytes` limit, it would take
-over an hour. v1.3.0 does it in about 4 ms. Callers that pass untrusted input
-to those functions should upgrade. `linear_test.go` runs each path on 1 MiB
+over an hour. v1.3.0 does it in about 4 ms with `DefaultReplacements`.
+Callers that pass untrusted input to those functions should upgrade. `linear_test.go` runs each path on 1 MiB
 under a deadline so the regression cannot return.
 
 ## Allocations
 
 | Input | Allocations | Functions |
 |---|---|---|
-| No emoji codepoint | 0 | `Demojify`, `ContainsEmoji`, `ContainsEmojiWith`, `CountEmoji`, `FindAll`, `BytesSaved`, `Sanitize`, `SanitizeSafe`, `SanitizeBytes`, `ContainsEmojiBytes` |
-| Already normalized whitespace | 0 | `Normalize`, and `Sanitize` or `SanitizeBytes` with `NormalizeWhitespace` |
+| No emoji codepoint | 0 | `Demojify`, `ContainsEmoji`, `ContainsEmojiWith`, `CountEmoji`, `FindAll`, `BytesSaved`, `SanitizeSafe`, `ContainsEmojiBytes`; `Sanitize` and `SanitizeBytes` without `NormalizeWhitespace` |
+| No emoji codepoint, whitespace already normalized | 0 | `Normalize`; `Sanitize` and `SanitizeBytes` with `NormalizeWhitespace` |
 | Emoji to remove | 1, the result | `Demojify`, `Sanitize` without `NormalizeWhitespace` |
+| Whitespace to normalize | 1 per rewrite | `Normalize`; with emoji to remove too, `Sanitize` makes 2 |
 
 `TestCleanInputDoesNotAllocate` and `TestEmojiDenseInputAllocatesOnce` in
 [bytes_test.go](../bytes_test.go) pin these counts.
@@ -121,13 +129,17 @@ values. Clean files are never kept.
 
 | Function | Holds until it returns | Peak |
 |---|---|---|
-| `ScanDir`, `ScanDirContext` | every finding | about twice the size of all changed files |
+| `ScanDir`, `ScanDirContext` | every finding | about twice the size of all changed files, plus their `Matches` |
 | `FixDir` | every finding, then writes them | as `ScanDir` |
-| `ScanDirFunc` | nothing | about twice the largest file, plus what the callback keeps |
+| `ScanDirFunc` | one finding at a time | about twice the largest changed file, plus its `Matches` and what the callback keeps |
+
+Every scan also holds what `filepath.WalkDir` holds: the sorted entries of
+each directory on the current path. A directory with a very large number of
+entries costs memory in proportion to them, however small its files are.
 
 `ScanConfig.MaxFileBytes` caps each file (`DefaultMaxFileBytes`, 1 MiB, in
-both presets). To fix a large tree with flat memory, write back from the
-callback instead of calling `FixDir` (why `FixDir` collects first:
+both presets). To fix a large tree without findings accumulating, write back
+from the callback instead of calling `FixDir` (why `FixDir` collects first:
 [design.md](design.md#batch-scan-and-fix)):
 
 ```go
@@ -154,8 +166,8 @@ directories, with 5% or all of them holding an emoji, after one warm-up scan.
 | 10,000 | 5% | 54 us | 2.0 MB | 50 us | 0.06 MB |
 | 10,000 | 100% | 62 us | 40.1 MB | 64 us | 0 MB |
 
-Time per file stays flat as the tree grows; memory grows with the changed
-bytes for `ScanDir` and stays flat for `ScanDirFunc`.
+Time per file stays flat as the tree grows; retained memory grows with the
+changed bytes for `ScanDir` and stays near zero for `ScanDirFunc`.
 
 A 50,000-file tree of the same files, 5% changed, took 2.6 seconds to scan
 with a warm cache (52 us per file) and 30.6 seconds on the first scan after

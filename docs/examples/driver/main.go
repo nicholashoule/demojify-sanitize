@@ -297,7 +297,7 @@ func directoryTrees(p *printer, dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	// ScanDirFunc hands over each finding as its file is scanned; writing it
-	// back at once keeps memory flat however large the tree.
+	// back at once means findings never accumulate, however large the tree.
 	fixed := 0
 	err = demojify.ScanDirFunc(ctx, cfg, func(f demojify.Finding) error {
 		changed, err := demojify.WriteFinding(filepath.Join(cfg.Root, filepath.FromSlash(f.Path)), f)

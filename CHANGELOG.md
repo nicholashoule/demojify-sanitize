@@ -20,7 +20,7 @@ stays as it was.
   without converting it to a string.
 - `ScanDirFunc(ctx, cfg, fn)`: the `ScanDirContext` walk, handing each
   finding to `fn` as its file is scanned instead of collecting them, so
-  memory stays flat on large trees. `filepath.SkipAll` and `filepath.SkipDir`
+  findings do not accumulate on large trees. `filepath.SkipAll` and `filepath.SkipDir`
   work as in `filepath.WalkDir`.
 - `UnicodeVersion` (`"17.0"`): the Unicode release the emoji ranges were
   checked against. `TestUnicodeEmojiData` checks every emoji property in that
@@ -42,8 +42,9 @@ stays as it was.
   instead of running the regexp, and text with no emoji codepoint is
   returned as is. On 1 MiB of emoji-dense Markdown, `Demojify` and `FindAll`
   run about 25 to 35 times faster, `Demojify` with one allocation instead of
-  44. Clean text costs a byte scan and no allocation in every detection and
-  removal function.
+  44. Text with no emoji codepoint costs a byte scan and no allocation in
+  every detection and removal function (with whitespace normalization off,
+  or nothing to normalize).
 - `Normalize` is a single pass: about 8 times faster on 1 MiB, with one
   allocation instead of about 24,500, and none for text that is already
   normalized. `Sanitize` with `DefaultOptions` is about 13 times faster.
@@ -85,7 +86,9 @@ stays as it was.
   of the input. `ReplaceCount` on 64 KiB of ASCII ending in one emoji took
   about 20 seconds, and on a 1 MiB file (`DefaultMaxFileBytes`) over an hour,
   so a crafted string could tie up a service calling these functions on its
-  input. Each walk is now linear: the same 1 MiB takes milliseconds.
+  input. Each walk is now linear in the input: the same 1 MiB takes
+  milliseconds with `DefaultReplacements`. Custom keys and `AllowedEmojis`
+  strings are still compared at each position, so keep them short.
   `linear_test.go` guards it.
 
 ## Earlier releases
