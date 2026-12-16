@@ -30,6 +30,7 @@ go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 [flags]
 
 ```
 demojify [flags]
+demojify [flags] path ...
 ```
 
 `demojify` has no subcommands; the operational mode is selected by flags.
@@ -49,6 +50,21 @@ substitution and whitespace normalization in the same run.
 | `-quiet` | `false` | Suppress all output except write errors (stderr); rely on exit code only. |
 | `-json` | `false` | Output findings as JSON to stdout (overrides `-quiet`). |
 | `-version` | `false` | Print the module version and exit. |
+
+## Paths
+
+Paths after the flags are checked instead of `-root`: each a file, or a
+directory to walk. Findings carry the path as given.
+
+```sh
+demojify README.md docs
+demojify -fix README.md
+```
+
+The filters under [Default Scan Behavior](#default-scan-behavior), `-exts` and
+`-skip` still apply, so a file inside `vendor/` is not checked even when named.
+A path that does not exist is an error, and so is giving `-root` as well. Put
+flags first: everything after the first path is a path.
 
 ## Modes
 
@@ -139,8 +155,8 @@ release (`go install ...@v1.3.0`). Builds from local source -- whether via
 | Code | Meaning |
 |------|---------|
 | `0` | No findings, or all findings fixed successfully |
-| `1` | Emoji found without `-fix`, a write error occurred, or `-root` does not exist / is not a directory |
-| `2` | Unknown flag (flag parse error) |
+| `1` | Emoji found without `-fix`, a write error occurred, `-root` does not exist / is not a directory, or a path does not exist |
+| `2` | Unknown flag (flag parse error), or both `-root` and paths |
 
 ## Default Scan Behavior
 

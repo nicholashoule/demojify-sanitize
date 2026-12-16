@@ -1,0 +1,9 @@
+# Hooks for the pre-commit tool (https://pre-commit.com), which reads this file
+# from the repository a .pre-commit-config.yaml names. Usage: docs/git-hooks.md.
+- id: demojify
+  name: check for emoji
+  description: Reports emoji in the files being committed; args [-fix] or [-sub] rewrite them.
+  entry: demojify
+  language: golang
+  types: [text]
+  require_serial: true

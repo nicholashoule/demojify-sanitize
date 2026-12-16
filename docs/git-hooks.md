@@ -1,7 +1,36 @@
 # Git Hooks Integration
 
 Integrate `demojify-sanitize` into a Git pre-commit hook to catch emoji before
-code is committed. No third-party frameworks required.
+code is committed, with the [pre-commit](#pre-commit-framework) framework or
+with a plain Git hook, which needs no framework.
+
+## pre-commit framework
+
+For [pre-commit](https://pre-commit.com), add to `.pre-commit-config.yaml`
+(from v1.4.0):
+
+```yaml
+repos:
+  - repo: https://github.com/nicholashoule/demojify-sanitize
+    rev: v1.4.0
+    hooks:
+      - id: demojify
+```
+
+It checks the text files being committed, and reports emoji without changing
+anything. pre-commit builds the CLI from the tag, downloading Go when it is not
+installed (pre-commit 3.0 or later), and `pre-commit autoupdate` raises `rev`.
+Options go in `args`, and files to leave alone in `exclude`:
+
+```yaml
+      - id: demojify
+        args: [-sub]                 # replace emoji with text; -fix removes them
+        exclude: ^docs/fixtures/
+```
+
+With `-sub` or `-fix`, pre-commit fails the commit that was rewritten; review
+the change, stage it, and commit again. `*_test.go` files and the CLI's other
+[default exclusions](cli.md#default-scan-behavior) are not checked.
 
 ## Getting the CLI
 
@@ -18,7 +47,7 @@ into `.git/hooks/` ([cli.md](cli.md#installation)), or replace
 `go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0`. Pin the
 tag so every developer runs the same release.
 
-## The hook
+## The plain Git hook
 
 Audits the working tree; when emoji are found it substitutes them in the
 working tree and blocks the commit so the rewrite can be reviewed. For an
