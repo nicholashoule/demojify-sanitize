@@ -18,7 +18,7 @@
 // directories instead of -root, and reports each under the path as given. The
 // same files are skipped as in a tree scan, so vendor/, a file inside it, or a
 // file with a binary extension is not checked even when named; -root vendor
-// does check it. Giving both -root and paths is an error. This is how the
+// does check it. With -root, paths are ignored, with a warning. This is how the
 // pre-commit hook in .pre-commit-hooks.yaml checks only the files being
 // committed.
 //
@@ -69,8 +69,7 @@
 //	0  no findings, or all findings fixed successfully
 //	1  emoji found and -fix not set, a write error occurred, -root does not
 //	   exist / is not a directory, or a path does not exist
-//	2  an unknown flag was passed (flag package parse error), or both -root
-//	   and paths were given
+//	2  an unknown flag was passed (flag package parse error)
 //
 // # CLI JSON Output
 //
@@ -148,7 +147,7 @@ const usageFooter = `
 Exit codes:
   0   no findings, or all findings fixed successfully
   1   emoji found without -fix, a write error, or invalid -root or path
-  2   unknown flag (flag parse error), or both -root and paths
+  2   unknown flag (flag parse error)
 
 Examples:
   demojify -root .                 audit the current tree (no writes)
@@ -193,15 +192,17 @@ func main() {
 		*fix = true
 	}
 
-	paths := flag.Args()
-	if len(paths) > 0 {
-		flag.Visit(func(f *flag.Flag) {
-			if f.Name == "root" {
-				fmt.Fprintln(os.Stderr, "demojify: give -root or paths, not both")
-				os.Exit(2)
-			}
-		})
-	} else {
+	rootGiven := false
+	flag.Visit(func(f *flag.Flag) { rootGiven = rootGiven || f.Name == "root" })
+	paths, ignored := pathArgs(flag.Args(), rootGiven)
+	if len(ignored) > 0 && !*quiet {
+		why := "flags go before paths"
+		if rootGiven {
+			why = "-root is given"
+		}
+		fmt.Fprintf(os.Stderr, "demojify: ignoring %q: %s\n", ignored, why)
+	}
+	if len(paths) == 0 {
 		// Validate root exists and is a directory.
 		rootInfo, rootErr := os.Stat(*root)
 		if rootErr != nil {
@@ -359,6 +360,29 @@ func main() {
 	}
 
 	os.Exit(exitCode)
+}
+
+// pathArgs splits the arguments after the flags into the paths to check and
+// those to ignore. Through v1.3.0 the CLI ignored them all, so what cannot be
+// meant as a path still is, rather than failing a command that used to work:
+// everything when -root is given, and whatever follows a misplaced flag. As in
+// the go command, dir/... means dir.
+func pathArgs(args []string, rootGiven bool) (paths, ignored []string) {
+	if rootGiven {
+		return nil, args
+	}
+	for i, arg := range args {
+		if i > 0 && strings.HasPrefix(arg, "-") {
+			if _, err := os.Lstat(arg); err != nil {
+				return paths, args[i:]
+			}
+		}
+		if dir, ok := strings.CutSuffix(filepath.ToSlash(arg), "/..."); ok {
+			arg = filepath.FromSlash(dir + "/")
+		}
+		paths = append(paths, arg)
+	}
+	return paths, nil
 }
 
 // scanPaths scans each of paths, a file or a directory, with cfg's filters and

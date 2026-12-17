@@ -64,8 +64,12 @@ demojify -fix README.md
 The filters under [Default Scan Behavior](#default-scan-behavior), `-exts` and
 `-skip` still apply, so neither `vendor/` nor a file inside it is checked even
 when named; use `-root vendor` to check it.
-A path that does not exist is an error, and so is giving `-root` as well. Put
-flags first: everything after the first path is a path.
+A path that does not exist is an error. `dir/...` means `dir`, as in the `go`
+command.
+
+Put flags first. A flag after a path, and what follows it, is ignored with a
+warning on stderr (none with `-quiet`); so are all paths when `-root` is given.
+Through v1.3.0 every argument after the flags was ignored, without one.
 
 ## Modes
 
@@ -157,7 +161,7 @@ release (`go install ...@v1.3.0`). Builds from local source -- whether via
 |------|---------|
 | `0` | No findings, or all findings fixed successfully |
 | `1` | Emoji found without `-fix`, a write error occurred, `-root` does not exist / is not a directory, or a path does not exist |
-| `2` | Unknown flag (flag parse error), or both `-root` and paths |
+| `2` | Unknown flag (flag parse error) |
 
 ## Default Scan Behavior
 

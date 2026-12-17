@@ -128,18 +128,67 @@ func TestPathsFix(t *testing.T) {
 	}
 }
 
+// TestPathsCompatibility covers commands whose extra arguments v1.3.0 ignored:
+// they must not start to fail, rewrite files, or check less because of them.
+func TestPathsCompatibility(t *testing.T) {
+	const dirty = "done \u2705\n"
+	tests := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     []string // files reported
+		wantErr  string   // substring of stderr; "" means stderr is empty
+	}{
+		{"root and a path", []string{"-root", ".", "src"}, 1, []string{"a.md", "src/b.md"}, "-root is given"},
+		{"root, a path and -quiet", []string{"-root", ".", "-quiet", "src"}, 1, nil, ""},
+		{"flag after a path", []string{".", "-fix"}, 1, []string{"a.md", "src/b.md"}, "flags go before paths"},
+		{"flag and value after a path", []string{".", "-exts", ".go"}, 1, []string{"a.md", "src/b.md"}, "flags go before paths"},
+		{"go package pattern", []string{"./..."}, 1, []string{"a.md", "src/b.md"}, ""},
+		{"go package pattern in a directory", []string{"src/..."}, 1, []string{"src/b.md"}, ""},
+		{"file named like a flag", []string{"a.md", "-odd.md"}, 1, []string{"a.md", "-odd.md"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "src"), 0o755); err != nil {
+				t.Fatalf("Mkdir: %v", err)
+			}
+			file := writeTempFile(t, dir, "a.md", dirty)
+			writeTempFile(t, filepath.Join(dir, "src"), "b.md", dirty)
+			if strings.HasPrefix(tt.args[len(tt.args)-1], "-odd") {
+				writeTempFile(t, dir, "-odd.md", dirty)
+			}
+			t.Chdir(dir)
+
+			stdout, stderr, code := runCLI(t, tt.args...)
+			if code != tt.wantCode || !strings.Contains(stderr, tt.wantErr) || (tt.wantErr == "" && stderr != "") {
+				t.Errorf("exit code = %d, stderr = %q; want %d and %q", code, stderr, tt.wantCode, tt.wantErr)
+			}
+			if n := strings.Count(stdout, "[WARN]"); n != len(tt.want) {
+				t.Errorf("%d files reported, want %d: %s", n, len(tt.want), stdout)
+			}
+			for _, name := range tt.want {
+				if !strings.Contains(stdout, "[WARN] "+name+"\n") {
+					t.Errorf("stdout = %q, want %s reported", stdout, name)
+				}
+			}
+			if got, err := os.ReadFile(file); err != nil || string(got) != dirty {
+				t.Errorf("a.md = %q, err = %v; want it unchanged", got, err)
+			}
+		})
+	}
+}
+
 func TestPathsMisuse(t *testing.T) {
 	dir := t.TempDir()
-	file := writeTempFile(t, dir, "a.md", "no emoji\n")
 	tests := []struct {
 		name     string
 		args     []string
 		wantCode int
 		wantErr  string
 	}{
-		{"root and paths", []string{"-root", dir, file}, 2, "not both"},
 		{"missing path", []string{filepath.Join(dir, "none.md")}, 1, "none.md"},
-		{"flag after a path", []string{file, "-fix"}, 1, "-fix"},
+		{"flag after --", []string{"--", "-fix"}, 1, "-fix"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

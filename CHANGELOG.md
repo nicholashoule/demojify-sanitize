@@ -15,9 +15,9 @@ Notable changes are documented following [Keep a Changelog] and
 
 ### Fixed
 
-- The CLI no longer ignores arguments after its flags: it scanned the whole of
-  `-root` instead. They are now paths, and `-root` with paths is an error
-  (exit 2).
+- The CLI no longer ignores paths after its flags: it scanned the whole of
+  `-root` instead (#41). Commands that give `-root`, or no path, work as before;
+  with `-root`, paths are still ignored, now with a warning.
 
 ## [1.3.0]
 
