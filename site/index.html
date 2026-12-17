@@ -382,9 +382,9 @@ fixed, _, err := demojify.FixDir(".", cfg) // audit and rewrite</code></pre>
       <p><code>demojify</code> audits a directory tree and reports every occurrence with file, line, and column. It exits <code>1</code> when it finds emoji, so it works as a CI gate or pre-commit hook.</p>
 <pre><code>demojify -root .                         # audit only; nothing changes
 demojify -root . -exts .go,.md           # limit to these extensions
-demojify -root . -fix                    # strip emoji in place
-demojify -root . -sub                    # substitute text tokens in place
-demojify -root . -sub -normalize         # substitute and tidy whitespace
+demojify -root . -exts .go,.md -fix      # strip emoji in place
+demojify -root . -exts .go,.md -sub      # substitute text tokens in place
+demojify README.md docs                  # check one file and one directory
 demojify -root . -skip dist,build -json  # machine-readable findings
 demojify -version</code></pre>
       <p>See the <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/cli.md">CLI reference</a> for every flag and exit code, <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/ci.md">CI integration</a> for GitHub Actions and GitLab CI, and <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/git-hooks.md">git hooks</a> for blocking emoji at commit time.</p>

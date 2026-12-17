@@ -48,6 +48,8 @@ A script that runs the CLI may notice that:
   and `SanitizeFile` when `NormalizeWhitespace` is set, as `DefaultOptions` does.
 - `-normalize` is documented as a tool for prose, not code: it collapses spaces
   inside strings too, as it always has.
+- The examples report first, and those that rewrite name the files to rewrite.
+  [docs/git-hooks.md](docs/git-hooks.md) shows how to choose them for the hook.
 - Documentation, examples and the website pin `@v1.4.0`.
 
 ### Fixed

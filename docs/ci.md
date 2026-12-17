@@ -79,8 +79,8 @@ To auto-correct instead of failing, substitute emoji with text tokens and let
 the pipeline commit or suggest the diff:
 
 ```sh
-demojify -root . -sub          # rewrite in place, [PASS]/[FAIL]/[DEPLOY] tokens
-git diff --exit-code           # fail if anything changed, with the fix as the diff
+demojify -root . -exts .go,.md -sub   # rewrite in place, [PASS]/[FAIL]/[DEPLOY] tokens
+git diff --exit-code                  # fail if anything changed, with the fix as the diff
 ```
 
 The audit-then-diff form gives reviewers a ready-made patch while still

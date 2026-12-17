@@ -139,11 +139,11 @@ Collapse redundant whitespace in every scanned file. Implies `-fix`.
 
 > **Warning:** for prose, not code. It also collapses spaces inside strings,
 > which can change what a program does, and undoes the alignment of code and
-> tables. Limit it with paths or `-exts`, such as `-normalize -exts .md docs`.
+> tables. Limit it to prose, as below.
 
 ```sh
-demojify -root . -normalize
-demojify -root . -sub -normalize
+demojify -root docs -exts .md -normalize
+demojify -root docs -exts .md -sub -normalize
 ```
 
 Collapses runs of inline spaces and tabs to a single space, trims trailing
@@ -309,8 +309,10 @@ Each mode above shows its own invocations. Combinations:
 # CI gate: exit code only
 demojify -root . -exts .go,.md -quiet
 
-# Substitute, then verify the tree is clean
-demojify -root . -sub && demojify -root . -exts .go,.md
+# See what is there, substitute in the same files, then verify
+demojify -root . -exts .go,.md
+demojify -root . -exts .go,.md -sub
+demojify -root . -exts .go,.md
 ```
 
 Full CI recipes: [ci.md](ci.md).

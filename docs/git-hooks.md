@@ -20,20 +20,49 @@ repos:
 It checks the text files being committed, and reports emoji without changing
 anything. pre-commit builds the CLI from the tag, downloading Go when it is not
 installed (pre-commit 3.0 or later), and `pre-commit autoupdate` raises `rev`.
-Options go in `args`, and files to leave alone in `exclude`:
+`*_test.go` files and the CLI's other
+[default exclusions](cli.md#default-scan-behavior) are not checked.
+
+### Choosing the files
+
+Use pre-commit's own filters, two regular expressions on the path:
 
 ```yaml
       - id: demojify
-        args: [-sub]                 # replace emoji with text; -fix removes them
-        exclude: ^docs/fixtures/
+        files: \.(go|md|ya?ml|json)$     # only these; leave out for all text files
+        exclude: ^(build|testdata)/
+```
+
+A project that already runs the CLI can pass the same [flags](cli.md#flags)
+instead. Quote the lists: YAML splits an unquoted one at its commas, and the
+hook then fails on a path such as `.md`.
+
+```yaml
+      - id: demojify
+        args: [-skip, "build,testdata", -exts, ".go,.md,.yml,.yaml,.json"]
+```
+
+### Rewriting
+
+First see, without `-sub` or `-fix`, what it finds in every file of the project:
+
+```sh
+pre-commit run demojify --all-files
+```
+
+Exclude what has to stay. A symbol can be part of a page, such as a cross
+(U+2715) that a style sheet shows as a close button, and a test file may need
+its emoji. Then add `-sub`, or `-fix`:
+
+```yaml
+      - id: demojify
+        args: [-sub]                     # replace emoji with text; -fix removes them
+        exclude: ^testdata/|\.css$
 ```
 
 A rewrite follows the project's [`.editorconfig`](cli.md#editorconfig), and
-changes only the spaces [beside an emoji](spacing.md).
-
-With `-sub` or `-fix`, pre-commit fails the commit that was rewritten; review
-the change, stage it, and commit again. `*_test.go` files and the CLI's other
-[default exclusions](cli.md#default-scan-behavior) are not checked.
+changes only the spaces [beside an emoji](spacing.md). pre-commit fails the
+commit that was rewritten; review the change, stage it, and commit again.
 
 ## Getting the CLI
 
@@ -52,9 +81,19 @@ tag so every developer runs the same release.
 
 ## The plain Git hook
 
-Audits the working tree; when emoji are found it substitutes them in the
-working tree and blocks the commit so the rewrite can be reviewed. For an
-audit-only hook that just blocks, delete the `|| { ... }` block.
+Audits the working tree, and blocks the commit when there are emoji. It changes
+nothing:
+
+```sh
+#!/bin/sh
+# .git/hooks/pre-commit
+root="$(git rev-parse --show-toplevel)"
+"$root/.git/hooks/demojify" -root "$root" -exts .go,.md
+```
+
+This one also substitutes them in the working tree, so the rewrite can be
+reviewed. See [Rewriting](#rewriting) for what to leave out first, here with
+`-skip` and `-exts`:
 
 ```sh
 #!/bin/sh
