@@ -11,8 +11,8 @@
 // cleanup ScanDir uses when NormalizeWhitespace is off: both inputs must be
 // LF-only, and only lines that differ from the original are touched.
 //
-// normalizeFile is Normalize for the content of a file, whose final line break
-// and CRLF line endings it keeps; every function that reads a file uses it.
+// normalizeFile, in filestyle.go, is Normalize for the content of a file; every
+// function that reads a file uses it.
 
 package demojify
 
@@ -139,7 +139,10 @@ func tidyLine(line string) string {
 // different line count -- possible only when a replacement value inserts or
 // removes newlines -- per-line pairing is meaningless and every line of
 // cleaned is tidied instead.
-func tidyChangedLines(original, cleaned string) string {
+//
+// A changed line keeps the spaces at its end that style keeps. They are taken
+// from the original line, so a space that stood before a removed emoji goes.
+func tidyChangedLines(original, cleaned string, style fileStyle) string {
 	origLines := strings.Split(original, "\n")
 	lines := strings.Split(cleaned, "\n")
 	if len(origLines) != len(lines) {
@@ -150,54 +153,12 @@ func tidyChangedLines(original, cleaned string) string {
 	}
 	for i := range lines {
 		if lines[i] != origLines[i] {
-			lines[i] = tidyLine(lines[i])
+			if lines[i] = tidyLine(lines[i]); lines[i] != "" {
+				lines[i] += style.kept(origLines[i])
+			}
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-// sanitizeFileText is [Sanitize] for the content of a file: normalization
-// keeps the file's final line break and its line endings (see normalizeFile).
-func sanitizeFileText(original string, opts Options) string {
-	normalize := opts.NormalizeWhitespace
-	opts.NormalizeWhitespace = false
-	cleaned := Sanitize(original, opts)
-	if normalize {
-		cleaned = normalizeFile(original, cleaned)
-	}
-	return cleaned
-}
-
-// normalizeFile returns cleaned, the content of a file after emoji removal or
-// substitution, normalized as by [Normalize] except that its last line keeps
-// its line break, if it had one, and that the breaks stay CRLF when original,
-// the content as read, is a CRLF file. A file of nothing but whitespace becomes
-// empty.
-func normalizeFile(original, cleaned string) string {
-	// The usual case, a clean file: text that is normalized up to its final
-	// line feed is returned without allocating.
-	if body, ok := strings.CutSuffix(cleaned, "\n"); ok && cleaned == original && body != "" && isNormalized(body) {
-		return cleaned
-	}
-	text := Normalize(cleaned)
-	if text == "" {
-		return ""
-	}
-	if end := strings.TrimRight(cleaned, " \t"); strings.HasSuffix(end, "\n") || strings.HasSuffix(end, "\r") {
-		text += "\n"
-	}
-	if isCRLF(original) {
-		text = strings.ReplaceAll(text, "\n", "\r\n")
-	}
-	return text
-}
-
-// isCRLF reports whether every line break in text is CRLF and there is at least
-// one. A stray bare LF or CR makes a file mixed; mixed files are written with
-// LF, so CRLF is never spread further than the file's own convention.
-func isCRLF(text string) bool {
-	return strings.Contains(text, "\r\n") &&
-		!strings.ContainsAny(strings.ReplaceAll(text, "\r\n", ""), "\r\n")
 }
 
 // Normalize collapses redundant whitespace in text while preserving
@@ -210,7 +171,8 @@ func isCRLF(text string) bool {
 //
 // The returned string is trimmed of leading and trailing whitespace. Functions
 // that read a file ([ScanDir], [ScanFile], [SanitizeFile], [FixDir]) keep its
-// final line break and its CRLF line endings when they normalize it.
+// final line break, its CRLF line endings and, in Markdown, two or more spaces
+// at the end of a line, which are a line break.
 //
 // Because leading indentation is preserved, Normalize is safe to use on
 // Markdown files with nested lists and indented code blocks. However,

@@ -169,6 +169,32 @@ func TestScanDirNormalizeCleanFiles(t *testing.T) {
 	}
 }
 
+// TestLibraryIgnoresEditorConfig verifies that only the demojify command follows
+// an .editorconfig: the same files give the same result beside one.
+func TestLibraryIgnoresEditorConfig(t *testing.T) {
+	const content, want = "a  b \u2705 \nc ", "a b\nc"
+	root := t.TempDir()
+	writeTempFile(t, root, ".editorconfig", "root = true\n[*]\nend_of_line = crlf\ninsert_final_newline = true\ntrim_trailing_whitespace = false\n")
+	path := writeTempFile(t, root, "a.txt", content)
+
+	cfg := demojify.DefaultScanConfig()
+	cfg.Root = root
+	cfg.Options.NormalizeWhitespace = true
+	findings, err := demojify.ScanDir(cfg)
+	if err != nil || len(findings) != 1 || findings[0].Cleaned != want {
+		t.Errorf("ScanDir = %+v, %v; want a.txt cleaned to %q", findings, err, want)
+	}
+	if f, err := demojify.ScanFile(path, cfg.Options); err != nil || f == nil || f.Cleaned != want {
+		t.Errorf("ScanFile = %+v, %v; want it cleaned to %q", f, err, want)
+	}
+	if _, _, err := demojify.FixDir(root, cfg); err != nil {
+		t.Errorf("FixDir: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != want {
+		t.Errorf("after FixDir: %q, %v; want %q", got, err, want)
+	}
+}
+
 func TestScanDirReplacements(t *testing.T) {
 	root := t.TempDir()
 	writeTempFile(t, root, "status.txt", "build \u2705 passed\n")

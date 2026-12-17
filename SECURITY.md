@@ -23,7 +23,10 @@ processing of caller-supplied data.
 directory walking via `os.ReadFile` and `filepath.WalkDir`. The attack surface
 includes path traversal (callers should validate `ScanConfig.Root`), large or
 binary files (mitigated by `ScanConfig.MaxFileBytes`, defaulting to 1 MiB), and
-the same considerations as the text-processing tier.
+the same considerations as the text-processing tier. The
+`demojify` command, not the library, also reads `.editorconfig` files, from the
+parent directories of the files it rewrites, above the root too; they can change
+only whitespace ([docs/design.md](docs/design.md#file-scanner)).
 
 **Write-back functions** (`WriteFinding`, `SanitizeFile`, `ReplaceFile`,
 `FixDir`): write sanitized content to filesystem paths. `FixDir` validates that

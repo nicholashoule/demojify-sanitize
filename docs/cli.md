@@ -138,15 +138,35 @@ demojify -root . -sub -normalize
 Collapses runs of inline spaces and tabs to a single space, trims trailing
 whitespace, and limits consecutive blank lines. Leading indentation on each
 line is preserved, so `-normalize` is safe for Markdown nested lists and
-indented code blocks. A file keeps its final newline, and its line endings if
-they are all CRLF; a file that mixes line endings is written with LF.
+indented code blocks. Line endings and the ends of lines follow the project's
+[`.editorconfig`](#editorconfig).
 
 > **Note:** unlike `-fix`, normalization applies to the whole file, including
 > lines with no emoji. Inline runs of spaces or tabs after the first
 > non-whitespace character are collapsed, which destroys column-aligned
 > comments and tabular formatting. Run gofmt after applying `-normalize` to
-> Go source to restore comment alignment. Two spaces at the end of a Markdown
-> line, which mean a line break, are trimmed too.
+> Go source to restore comment alignment.
+
+### EditorConfig
+
+A rewrite follows the project's [`.editorconfig`](https://editorconfig.org)
+(since v1.4.0), looked up from each file's directory through its parents until
+one says `root = true`:
+
+| Property | `-fix`, `-sub` (lines that held emoji) | `-normalize` (whole file) |
+|----------|----------------------------------------|---------------------------|
+| `trim_trailing_whitespace` | `false` keeps spaces at the end of the line | the same, on every line |
+| `end_of_line` | not applied: the file keeps its own | `lf`, `crlf` or `cr` is written |
+| `insert_final_newline` | not applied | `true` adds a missing newline |
+
+Where it says nothing, a file keeps what it has: its final newline, its line
+endings if they are all CRLF (mixed ones become LF), and in Markdown two or more
+spaces at the end of a line, which are a line break. Other spaces at the end of
+a line are trimmed.
+
+Other properties are ignored. The file decides how demojify rewrites, never
+what it reports: an audit gives the same result with or without one. Only the
+command reads it; the Go library does not.
 
 ### Version (`-version`)
 

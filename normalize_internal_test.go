@@ -110,7 +110,7 @@ func TestNormalizeFile(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := normalizeFile(tt.original, tt.cleaned); got != tt.want {
+			if got := normalizeFile(tt.original, tt.cleaned, fileStyle{}); got != tt.want {
 				t.Errorf("normalizeFile(%q, %q) = %q, want %q", tt.original, tt.cleaned, got, tt.want)
 			}
 		})
@@ -119,7 +119,7 @@ func TestNormalizeFile(t *testing.T) {
 
 func TestNormalizeFileCleanDoesNotAllocate(t *testing.T) {
 	text := strings.Repeat("a clean line\n", 100)
-	if n := testing.AllocsPerRun(100, func() { _ = normalizeFile(text, text) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { _ = normalizeFile(text, text, fileStyle{}) }); n != 0 {
 		t.Errorf("normalizeFile of a clean file: %v allocations, want 0", n)
 	}
 }
@@ -131,11 +131,11 @@ func FuzzNormalizeFile(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		got := normalizeFile(s, s)
+		got := normalizeFile(s, s, fileStyle{})
 		if n := Normalize(s); Normalize(got) != n {
 			t.Errorf("normalizeFile(%q) = %q, which is not %q but for line breaks", s, got, n)
 		}
-		if again := normalizeFile(got, got); again != got {
+		if again := normalizeFile(got, got, fileStyle{}); again != got {
 			t.Errorf("normalizeFile is not idempotent on %q: %q, then %q", s, got, again)
 		}
 		if isCRLF(s) && got != "" && strings.Contains(got, "\n") && !isCRLF(got) {

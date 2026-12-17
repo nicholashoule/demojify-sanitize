@@ -173,6 +173,23 @@ file that exists but cannot be read is still an error. The root is the
 exception: it was named, so a link to a directory is followed there and nothing
 about it is skipped silently.
 
+**Why only the command reads `.editorconfig`:**
+A rewrite that ignores the project's own whitespace rules is undone by the next
+editor or formatter, or breaks a Markdown line, so the `demojify` command follows
+the three properties a rewrite can violate. The library has no option for it: it
+is used in applications and on form input, where a file above the caller's root
+must not be looked for, let alone change a result. The code is in
+`internal/editorconfig`, and the command passes it to the scanner in the context
+under a key no other module can name. Functions that take a string never read a
+file at all.
+
+It decides how a file is rewritten, never whether an audit reports it. The files
+come from the tree being scanned, so they are untrusted: one is read only if it
+is a regular file of at most 256 KiB, and it can change whitespace and nothing
+else. Globs are matched by tracking reachable positions rather than by
+backtracking or a compiled regexp, so a hostile pattern costs no more than its
+length times the path's.
+
 **Why the non-normalize cleanup is scoped to changed lines:**
 When `NormalizeWhitespace` is false, the scanner still tidies the whitespace
 artifacts that emoji removal leaves behind (two spaces where an emoji sat,

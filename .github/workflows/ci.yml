@@ -47,6 +47,9 @@ jobs:
       - name: Test (library)
         run: go test github.com/nicholashoule/demojify-sanitize -v -race -coverprofile=coverage.out -covermode=atomic
 
+      - name: Test (internal packages)
+        run: go test github.com/nicholashoule/demojify-sanitize/internal/... -v -race
+
       - name: Test (CLI integration)
         run: go test github.com/nicholashoule/demojify-sanitize/cmd/demojify -v -race
 

@@ -32,6 +32,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nicholashoule/demojify-sanitize/internal/editorconfig"
 )
 
 // ScanConfig configures how [ScanDir] walks and checks files in a directory
@@ -283,7 +285,9 @@ type Finding struct {
 // runs on files that changed: inline whitespace runs are collapsed and
 // trailing whitespace trimmed, but only on the lines that emoji removal or
 // substitution actually touched. Untouched lines keep their exact
-// whitespace, so column alignment elsewhere in the file is preserved.
+// whitespace, so column alignment elsewhere in the file is preserved. In a
+// Markdown file, two or more spaces at the end of a line are a line break and
+// stay in either case.
 //
 // Files matching ExemptFiles, ExemptSuffixes, SkipExtensions, or outside the
 // Extensions filter are skipped. Directories matching SkipDirs are not entered.
@@ -378,6 +382,7 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 	}
 
 	var scanned int
+	configs := editorconfig.FromContext(ctx) // set by the demojify command only
 
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		// Check for context cancellation.
@@ -502,7 +507,7 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 		}
 
 		if cfg.Options.NormalizeWhitespace {
-			cleaned = normalizeFile(original, cleaned)
+			cleaned = normalizeFile(original, cleaned, styleOf(path, configs))
 		} else if cleaned != original {
 			// When full normalization is not requested, still collapse runs
 			// of inline spaces and tabs left behind as artifacts of emoji
@@ -517,7 +522,7 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 			// convention. This prevents emoji removal from silently changing
 			// \r\n → \n for every CRLF file touched, which would create noisy
 			// git diffs unrelated to the emoji changes.
-			cleaned = tidyChangedLines(crlfReplacer.Replace(original), crlfReplacer.Replace(cleaned))
+			cleaned = tidyChangedLines(crlfReplacer.Replace(original), crlfReplacer.Replace(cleaned), styleOf(path, configs))
 			// Restore Windows line endings when the original used them. At this
 			// point all line endings in cleaned are bare \n (crlfReplacer ran
 			// above), so the replacement is safe and will not produce \r\r\n.
@@ -666,7 +671,7 @@ func ScanFile(path string, opts Options) (*Finding, error) {
 		return nil, nil
 	}
 	original := string(data)
-	cleaned := sanitizeFileText(original, opts)
+	cleaned := sanitizeFileText(path, original, opts)
 	if cleaned == original {
 		return nil, nil
 	}

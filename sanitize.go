@@ -158,7 +158,7 @@ func SanitizeFile(path string, opts Options) (changed bool, err error) {
 		return false, nil
 	}
 	original := string(data)
-	cleaned := sanitizeFileText(original, opts)
+	cleaned := sanitizeFileText(path, original, opts)
 	if cleaned == original {
 		return false, nil
 	}
