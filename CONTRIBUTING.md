@@ -78,6 +78,10 @@ CI runs race-enabled tests across its supported platform matrix.
 - [ ] User-visible changes are reflected in `CHANGELOG.md`
 - [ ] No new external dependencies introduced
 
+## Releasing
+
+Pushing a version tag publishes the release: [docs/release.md](docs/release.md).
+
 ## Reporting Issues
 
 Open a [GitHub issue](https://github.com/nicholashoule/demojify-sanitize/issues)
