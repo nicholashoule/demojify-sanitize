@@ -52,7 +52,8 @@ pre-commit run demojify --all-files
 
 Exclude what has to stay. A symbol can be part of a page, such as a cross
 (U+2715) that a style sheet shows as a close button, and a test file may need
-its emoji. Then add `-sub`, or `-fix`:
+its emoji. In CSS, an escape does not need an exception: `content: "\2715"` shows
+the same cross and is not reported. Then add `-sub`, or `-fix`:
 
 ```yaml
       - id: demojify
