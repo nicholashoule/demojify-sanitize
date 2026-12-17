@@ -41,4 +41,5 @@ one such as `v1.5.0-rc.1` as a pre-release.
   corrects the title and notes of a release made by hand.
 - **The release has a problem.** Release a new patch version. Never move or reuse a
   tag: the Go module proxy keeps the first copy of a version for good.
-- **The website did not deploy.** Start it again with `gh workflow run pages.yml`.
+- **The website did not deploy.** The workflow tries twice. After that, start it
+  again with `gh workflow run pages.yml`.
