@@ -33,6 +33,9 @@ import (
 // before comparison, so a symlink inside root that points outside it is
 // also rejected.
 //
+// A symbolic link to a file inside root stays a link: its target is rewritten,
+// once, however many links lead to it.
+//
 // Original file permissions are preserved (see [WriteFinding]).
 //
 // FixDir returns an error when the directory scan fails (e.g., the root
@@ -92,6 +95,13 @@ func FixDir(root string, cfg ScanConfig) (fixed, clean int, err error) { //nolin
 		}
 
 		changed, werr := WriteFinding(realPath, f)
+		if errors.Is(werr, ErrFileChanged) {
+			// A file and a link to it are two findings for one file: once the
+			// first is written, the file already holds what the second wants.
+			if done, err := unchanged(realPath, f.Cleaned); err == nil && done {
+				continue
+			}
+		}
 		if werr != nil {
 			errs = append(errs, fmt.Errorf("fixdir: write %s: %w", f.Path, werr))
 			continue

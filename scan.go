@@ -12,6 +12,8 @@
 //   - SkipExtensions and MaxFileBytes are checked before the file is opened;
 //     binary detection is a NUL sniff of the first 512 bytes (isBinary), and
 //     readText bounds the whole read, sniff included, by MaxFileBytes.
+//   - Only the root may be a link to a directory or something other than a
+//     file: holdsNoFile skips such entries below it, before they are opened.
 //   - Under Options.ScriptAware the Replacements path keeps script joiners
 //     too: applyReplacer and buildMatches both consult keepInScript.
 //   - Finding.Path is slash-separated and relative to Root for ScanDir but
@@ -23,6 +25,8 @@ package demojify
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -286,6 +290,11 @@ type Finding struct {
 // limit). Binary files (detected by a NUL byte in the first 512 bytes) are
 // silently skipped.
 //
+// A symbolic link to a file is scanned as that file, under the link's path. A
+// link to a directory is not followed, unless it is cfg.Root itself; it is
+// skipped, as are links that are broken or lead back to themselves, named
+// pipes, sockets and devices.
+//
 // Unlike the pure-string functions in this package, ScanDir performs file I/O
 // and therefore returns an error when the filesystem is inaccessible.
 func ScanDir(cfg ScanConfig) ([]Finding, error) { //nolint:gocritic // hugeParam: ScanConfig is passed by value per public API contract
@@ -344,6 +353,13 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 	root := cfg.Root
 	if root == "" {
 		root = "."
+	}
+	// WalkDir does not enter a root that is a link to a directory, unless a
+	// trailing separator makes the system resolve it.
+	if info, err := os.Lstat(root); err == nil && !info.IsDir() {
+		if target, err := os.Stat(root); err == nil && target.IsDir() {
+			root += string(filepath.Separator)
+		}
 	}
 
 	// Precompute trimmed skip-dir names so strings.TrimSuffix is not
@@ -428,6 +444,13 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 			if strings.HasSuffix(base, ext) {
 				return nil
 			}
+		}
+
+		// Skip what holds no file to read. The root is never skipped: a
+		// caller who names a pipe or a broken link gets its content or an
+		// error, not an empty result.
+		if norm != "." && holdsNoFile(path, d) {
+			return nil
 		}
 
 		// MaxFileBytes size guard -- skip large files.
@@ -527,6 +550,26 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 	})
 
 	return scanned, err
+}
+
+// holdsNoFile reports whether the walk entry d at path is, or links to,
+// something other than a file: a directory (which the walk does not enter
+// through a link), a named pipe (opening one blocks until something writes to
+// it), a socket or a device. A link whose target does not exist, or that leads
+// back to itself, counts too. Any other failure to resolve a link is left for
+// the open to report.
+func holdsNoFile(path string, d os.DirEntry) bool {
+	if d.Type().IsRegular() {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return errors.Is(err, fs.ErrNotExist) || isLinkLoop(err)
+	}
+	// Not !IsRegular: Windows marks some readable files, such as cloud
+	// placeholders, as irregular.
+	const noFile = fs.ModeDir | fs.ModeNamedPipe | fs.ModeSocket | fs.ModeDevice | fs.ModeCharDevice
+	return info.Mode()&noFile != 0
 }
 
 // buildMatches scans text line by line and returns a Match for every matched

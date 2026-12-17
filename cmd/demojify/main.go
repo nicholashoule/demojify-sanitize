@@ -111,6 +111,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -256,12 +257,12 @@ func main() {
 		cfg.Replacements = demojify.DefaultReplacements()
 	}
 
-	var findings []demojify.Finding
+	var findings []fileFinding
 	var err error
 	if len(paths) > 0 {
 		findings, err = scanPaths(&cfg, paths)
 	} else {
-		findings, err = demojify.ScanDir(cfg)
+		findings, err = scanRoot(&cfg)
 	}
 	if err != nil {
 		log.Fatalf("scan error: %v", err)
@@ -311,19 +312,11 @@ func main() {
 		}
 
 		if *fix {
-			// f.Path has forward slashes. From a tree scan it is relative
-			// to cfg.Root, so join it back to the root for filesystem
-			// operations; from scanPaths it already starts with the path
-			// as given.
-			absPath := filepath.FromSlash(f.Path)
-			if len(paths) == 0 {
-				absPath = filepath.Join(*root, absPath)
-			}
 			// Always write the fully-cleaned content from the Finding.
 			// f.Cleaned has emoji stripped/substituted with inline spaces
 			// already collapsed; len(f.Matches) equals the total number of
 			// emoji occurrences (substitutions plus removals).
-			changed, werr := demojify.WriteFinding(absPath, f)
+			changed, werr := f.write()
 			var n int
 			if changed {
 				n = len(f.Matches)
@@ -339,9 +332,12 @@ func main() {
 				if *jsonOut {
 					jf.Fixed = &jsonFix{Success: true, Count: n}
 				} else if !*quiet {
-					if n == 0 && !f.HasEmoji {
+					switch {
+					case !changed:
+						fmt.Printf("  [PASS] already fixed through another path\n")
+					case n == 0 && !f.HasEmoji:
 						fmt.Printf("  [PASS] fixed 1 file (whitespace only)\n")
-					} else {
+					default:
 						fmt.Printf("  [PASS] fixed %d occurrence(s)\n", n)
 					}
 				}
@@ -385,11 +381,85 @@ func pathArgs(args []string, rootGiven bool) (paths, ignored []string) {
 	return paths, nil
 }
 
+// fileFinding is a finding with what -fix needs to write it.
+type fileFinding struct {
+	demojify.Finding
+	// file is the filesystem path of the file or of a link to it.
+	file string
+	// dir is the directory a link's target must be in for -fix to write it.
+	dir string
+}
+
+// write writes the cleaned content. A link stays a link: its target is written,
+// provided it is inside dir, so that a link in a tree cannot direct a write
+// elsewhere. It returns false and no error when the file already holds the
+// cleaned content, having been written through another path.
+func (f *fileFinding) write() (changed bool, err error) {
+	file := f.file
+	info, err := os.Lstat(file)
+	if err != nil {
+		return false, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		if file, err = linkTarget(file, f.dir); err != nil {
+			return false, err
+		}
+	}
+	changed, err = demojify.WriteFinding(file, f.Finding)
+	if errors.Is(err, demojify.ErrFileChanged) {
+		if now, readErr := os.ReadFile(file); readErr == nil && string(now) == f.Cleaned {
+			return false, nil
+		}
+	}
+	return changed, err
+}
+
+// linkTarget returns the resolved path of the file link leads to, or an error
+// when it is not inside dir.
+func linkTarget(link, dir string) (string, error) {
+	target, err := realPath(link)
+	if err != nil {
+		return "", err
+	}
+	base, err := realPath(dir)
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(base, target); err != nil || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("link to %s, outside %s; name that file to fix it", target, base)
+	}
+	return target, nil
+}
+
+// realPath returns path as an absolute path without links. It is made absolute
+// first, since the working directory may itself be reached through a link.
+func realPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// scanRoot scans the tree at cfg.Root.
+func scanRoot(cfg *demojify.ScanConfig) ([]fileFinding, error) {
+	found, err := demojify.ScanDir(*cfg)
+	if err != nil {
+		return nil, err
+	}
+	findings := make([]fileFinding, 0, len(found))
+	for _, f := range found {
+		file := filepath.Join(cfg.Root, filepath.FromSlash(f.Path))
+		findings = append(findings, fileFinding{Finding: f, file: file, dir: cfg.Root})
+	}
+	return findings, nil
+}
+
 // scanPaths scans each of paths, a file or a directory, with cfg's filters and
 // returns the findings under the path as given. A file reached twice, by a
 // relative and an absolute path for one, is reported once.
-func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]demojify.Finding, error) {
-	var findings []demojify.Finding
+func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]fileFinding, error) {
+	var findings []fileFinding
 	seen := make(map[string]bool)
 	for _, p := range paths {
 		info, err := os.Stat(p)
@@ -408,9 +478,9 @@ func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]demojify.Finding, er
 			return nil, err
 		}
 		for _, f := range found {
-			full := filepath.Clean(p)
+			full, dir := filepath.Clean(p), "."
 			if info.IsDir() {
-				full = filepath.Join(p, filepath.FromSlash(f.Path))
+				full, dir = filepath.Join(p, filepath.FromSlash(f.Path)), p
 			}
 			abs, err := filepath.Abs(full)
 			if err != nil {
@@ -421,7 +491,7 @@ func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]demojify.Finding, er
 			}
 			seen[abs] = true
 			f.Path = filepath.ToSlash(full)
-			findings = append(findings, f)
+			findings = append(findings, fileFinding{Finding: f, file: full, dir: dir})
 		}
 	}
 	return findings, nil

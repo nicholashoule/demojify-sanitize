@@ -162,6 +162,16 @@ A file counts as CRLF only when every line break is `\r\n` -- a stray bare
 `\r` or `\n` marks the file as mixed, and mixed files are left with LF so the
 scanner never spreads `\r\n` beyond the file's own convention.
 
+**Why links to directories are skipped:**
+A link to a file is scanned, but a link to a directory is not followed: its
+target is usually scanned under its own path, and a link to a parent would loop.
+Such links, links that are broken or lead back to themselves, named pipes,
+sockets and devices are skipped, because none holds a file to check, and one of
+them must not fail the scan of a whole tree or, for a pipe, block it forever. A
+file that exists but cannot be read is still an error. The root is the
+exception: it was named, so a link to a directory is followed there and nothing
+about it is skipped silently.
+
 **Why the non-normalize cleanup is scoped to changed lines:**
 When `NormalizeWhitespace` is false, the scanner still tidies the whitespace
 artifacts that emoji removal leaves behind (two spaces where an emoji sat,
@@ -250,6 +260,15 @@ Writing directly to the target file leaves a window where a crash or
 interruption would produce a truncated file. Writing to a sibling temp file
 and then calling `os.Rename` means the file is either fully updated or fully
 unchanged.
+
+**Why links are resolved by the caller, not the write:** a rename replaces a
+link with a regular file and leaves its target as it was. `FixDir` and the CLI
+resolve the link first and write its target, but only inside the directory
+scanned: a link in an untrusted tree must not direct a write elsewhere.
+`WriteFinding`, `SanitizeFile` and `ReplaceFile` know no such directory, so they
+write to exactly the path given. A file and a link to it are two findings for
+one file; the second write finds the cleaned content in place and is not an
+error.
 
 **Why a write is refused when the file changed:** every write-back
 (`WriteFinding`, `FixDir`, `SanitizeFile`, `ReplaceFile`) carries the content

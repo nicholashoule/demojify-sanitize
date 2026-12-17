@@ -101,6 +101,11 @@ Rewrites each affected file without the recognized emoji-related codepoints,
 keeping its permissions; a file edited after the scan read it is left alone
 (how files are written: [design.md](design.md#writing-files-back)).
 
+A symbolic link stays a link: the file it leads to is rewritten, if that file is
+inside the directory scanned (the working directory, for a link named as a
+[path](#paths)). Otherwise `-fix` reports an error and leaves both alone; name
+the file itself to fix it.
+
 > **Note:** whitespace artifacts left by emoji removal (a double space where
 > an emoji sat, trailing spaces at line end) are tidied only on the lines the
 > removal changed, so gofmt alignment elsewhere survives a fix pass, and CRLF
@@ -187,6 +192,10 @@ All other file types are scanned unless `-exts` restricts them. Remaining
 binary files are auto-detected (NUL byte sniff in the first 512 bytes) and
 skipped, and so are files larger than 1 MiB (`DefaultMaxFileBytes`; the limit
 bounds the read itself, see [design.md](design.md#batch-scan-and-fix)).
+
+A symbolic link to a file is scanned as that file. Links to directories (other
+than `-root` itself), links that are broken or lead back to themselves, named
+pipes, sockets and devices are skipped ([why](design.md#file-scanner)).
 
 ## Text Output
 

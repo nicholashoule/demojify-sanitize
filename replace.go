@@ -189,6 +189,10 @@ func FindAll(text string) []string {
 // file between the read and the check just before the rename; the check is
 // best-effort (see [ErrFileChanged]). When count is zero the file is
 // unchanged and no write is performed.
+//
+// A symbolic link at path is replaced by a regular file, and its target is
+// left as it was; to rewrite the target, pass its path.
+//
 // ReplaceFile is safe for concurrent use provided callers do not share path
 // and the replacements map is not mutated concurrently.
 func ReplaceFile(path string, replacements map[string]string) (count int, err error) {
