@@ -29,13 +29,13 @@ The [project website](https://nicholashoule.github.io/demojify-sanitize/) gives 
 ## Installation
 
 ```bash
-go get github.com/nicholashoule/demojify-sanitize@v1.3.0
+go get github.com/nicholashoule/demojify-sanitize@v1.4.0
 ```
 
 ### CLI
 
 ```bash
-go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
+go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.4.0
 ```
 
 Other ways to install or run it, and every flag: [docs/cli.md](docs/cli.md).
@@ -103,8 +103,11 @@ repos:
       - id: demojify
 ```
 
-A rewrite follows the project's [`.editorconfig`](docs/cli.md#editorconfig) and
-changes only the spaces [beside an emoji](docs/spacing.md).
+It only reports. [Choose the files](docs/git-hooks.md#choosing-the-files) with
+`files` and `exclude`, and see [Rewriting](docs/git-hooks.md#rewriting) before
+adding `-sub` or `-fix`. A rewrite follows the project's
+[`.editorconfig`](docs/cli.md#editorconfig) and changes only the spaces
+[beside an emoji](docs/spacing.md).
 
 [docs/git-hooks.md](docs/git-hooks.md) has its options, and plain Git hooks for
 macOS, Linux and Windows: audit, auto-fix, substitution, and the Go API variant.

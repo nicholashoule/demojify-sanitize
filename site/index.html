@@ -298,8 +298,8 @@
           <p>Keeps the Zero Width Joiner and variation selectors that shape Indic, CJK, and math text, while still removing every emoji.</p>
         </div>
         <div class="card">
-          <h3>Whitespace normalization</h3>
-          <p>Collapses redundant spaces and blank lines while preserving indentation. A fix pass tidies only the lines it changes, so gofmt alignment and CRLF line endings survive.</p>
+          <h3>Leaves your formatting alone</h3>
+          <p>Removing an emoji from a file takes <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/spacing.md">the space beside it</a> and nothing else, so alignment, strings, and line endings survive. The CLI follows your <code>.editorconfig</code> (v1.4.0). Whitespace normalization, for prose, is optional.</p>
         </div>
         <div class="card">
           <h3>Streams, buffers, and JSON</h3>
@@ -321,10 +321,10 @@
     <div class="wrap">
       <h2>Install the Go library and CLI</h2>
       <p>Add the library to a module. The v1 import path has no <code>/v1</code> suffix.</p>
-<pre><code>go get github.com/nicholashoule/demojify-sanitize@v1.3.0</code></pre>
+<pre><code>go get github.com/nicholashoule/demojify-sanitize@v1.4.0</code></pre>
       <p>Install the CLI, or run it once without installing:</p>
-<pre><code>go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
-go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 -root .</code></pre>
+<pre><code>go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.4.0
+go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.4.0 -root .</code></pre>
 
       <div class="from-source">
         <img class="gopher" src="images/gopher.svg" width="52" height="71" alt="The Go gopher">
@@ -382,12 +382,20 @@ fixed, _, err := demojify.FixDir(".", cfg) // audit and rewrite</code></pre>
       <p><code>demojify</code> audits a directory tree and reports every occurrence with file, line, and column. It exits <code>1</code> when it finds emoji, so it works as a CI gate or pre-commit hook.</p>
 <pre><code>demojify -root .                         # audit only; nothing changes
 demojify -root . -exts .go,.md           # limit to these extensions
-demojify -root . -fix                    # strip emoji in place
-demojify -root . -sub                    # substitute text tokens in place
-demojify -root . -sub -normalize         # substitute and tidy whitespace
+demojify -root . -exts .go,.md -fix      # strip emoji in place
+demojify -root . -exts .go,.md -sub      # substitute text tokens in place
+demojify README.md docs                  # check one file and one directory
 demojify -root . -skip dist,build -json  # machine-readable findings
 demojify -version</code></pre>
-      <p>See the <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/cli.md">CLI reference</a> for every flag and exit code, <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/ci.md">CI integration</a> for GitHub Actions and GitLab CI, and <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/git-hooks.md">git hooks</a> for blocking emoji at commit time.</p>
+      <p>See the <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/cli.md">CLI reference</a> for every flag and exit code, and <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/ci.md">CI integration</a> for GitHub Actions and GitLab CI.</p>
+      <h3 id="pre-commit">Block emoji with pre-commit</h3>
+      <p>Add the hook to <code>.pre-commit-config.yaml</code> (from v1.4.0). It checks the text files in each commit and changes nothing. <a href="https://pre-commit.com">pre-commit</a> builds it, and downloads Go when it is not installed.</p>
+<pre><code>repos:
+  - repo: https://github.com/nicholashoule/demojify-sanitize
+    rev: v1.4.0
+    hooks:
+      - id: demojify</code></pre>
+      <p>The <a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/git-hooks.md">hook guide</a> shows how to choose the files, how to rewrite instead of report, and plain Git hooks that need no framework.</p>
     </div>
   </section>
 
@@ -406,7 +414,8 @@ demojify -version</code></pre>
         <li><a href="https://pkg.go.dev/github.com/nicholashoule/demojify-sanitize">API reference</a> <span>every function, type, and option</span></li>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/cli.md">CLI</a> <span>flags, modes, exit codes, and output format</span></li>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/ci.md">CI integration</a> <span>GitHub Actions, GitLab CI, and test-based gates</span></li>
-        <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/git-hooks.md">Git hooks</a> <span>pre-commit hooks on macOS, Linux, and Windows</span></li>
+        <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/git-hooks.md">Git hooks</a> <span>the pre-commit hook, and plain Git hooks for macOS, Linux, and Windows</span></li>
+        <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/spacing.md">Spacing</a> <span>what happens to the spaces around an emoji, case by case</span></li>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/replacements.md">Replacements</a> <span>all 280 built-in emoji-to-text mappings</span></li>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/unicode-coverage.md">Unicode coverage</a> <span>what is removed, what is kept on purpose, and Unicode updates</span></li>
         <li><a href="https://github.com/nicholashoule/demojify-sanitize/blob/main/docs/performance.md">Performance</a> <span>throughput, allocations, concurrency, and memory on large trees</span></li>

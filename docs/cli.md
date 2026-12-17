@@ -17,13 +17,13 @@ go build -o demojify ./cmd/demojify/
 Or install directly:
 
 ```sh
-go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
+go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.4.0
 ```
 
 Or run without installing:
 
 ```sh
-go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 [flags]
+go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.4.0 [flags]
 ```
 
 ## Synopsis
@@ -139,11 +139,11 @@ Collapse redundant whitespace in every scanned file. Implies `-fix`.
 
 > **Warning:** for prose, not code. It also collapses spaces inside strings,
 > which can change what a program does, and undoes the alignment of code and
-> tables. Limit it with paths or `-exts`, such as `-normalize -exts .md docs`.
+> tables. Limit it to prose, as below.
 
 ```sh
-demojify -root . -normalize
-demojify -root . -sub -normalize
+demojify -root docs -exts .md -normalize
+demojify -root docs -exts .md -sub -normalize
 ```
 
 Collapses runs of inline spaces and tabs to a single space, trims trailing
@@ -185,7 +185,7 @@ demojify -version
 
 The version is read from the Go build info. A semver tag (e.g. `v1.0.0`)
 is embedded only when the binary is installed from a published tagged
-release (`go install ...@v1.3.0`). Builds from local source -- whether via
+release (`go install ...@v1.4.0`). Builds from local source -- whether via
 `go run`, `go build`, or `go install` without a version suffix -- report
 `(devel)`.
 
@@ -309,8 +309,10 @@ Each mode above shows its own invocations. Combinations:
 # CI gate: exit code only
 demojify -root . -exts .go,.md -quiet
 
-# Substitute, then verify the tree is clean
-demojify -root . -sub && demojify -root . -exts .go,.md
+# See what is there, substitute in the same files, then verify
+demojify -root . -exts .go,.md
+demojify -root . -exts .go,.md -sub
+demojify -root . -exts .go,.md
 ```
 
 Full CI recipes: [ci.md](ci.md).

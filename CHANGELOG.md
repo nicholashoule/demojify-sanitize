@@ -5,17 +5,52 @@ Notable changes are documented following [Keep a Changelog] and
 
 ## [Unreleased]
 
+## [1.4.0]
+
+Minor: a pre-commit hook, paths on the command line, and rewrites that respect a
+project's formatting. The public API is the same, and so are the functions that
+take a string. Audits report the same files as v1.3.0, but for the links and
+pipes below.
+
+A script that runs the CLI may notice that:
+
+- `demojify src` checks only `src`, and a path that does not exist is an error.
+- `-fix` exits 1 for a link to a file outside the directory scanned.
+- `-fix`, `-sub` and `-normalize` write different spaces and line endings, as
+  listed under Changed.
+
 ### Added
 
 - A hook for [pre-commit](https://pre-commit.com), `demojify`, which checks the
   text files being committed
-  ([docs/git-hooks.md](docs/git-hooks.md#pre-commit-framework)).
+  ([docs/git-hooks.md](docs/git-hooks.md#pre-commit-framework)) (#42).
 - `demojify path ...` checks the files and directories named instead of
-  `-root`, with the same filters.
+  `-root`, with the same filters (#41).
 - The CLI follows a project's `.editorconfig` when it rewrites a file:
   `trim_trailing_whitespace`, and with `-normalize` also `end_of_line` and
   `insert_final_newline` (#50). What is reported does not change, and the
   library does not read the file ([docs/cli.md](docs/cli.md#editorconfig)).
+- [docs/spacing.md](docs/spacing.md): what happens to the spaces around an emoji,
+  case by case. The tests run that page, and its results stay as released.
+
+### Changed
+
+- `-fix` takes the space of a removed emoji with it. It left one behind at the
+  start of a line, inside quotes or brackets, and before punctuation (#51).
+- `-fix` and `-sub` leave the rest of the line alone. They collapsed every run of
+  spaces on it, which undid alignment and changed strings in code (#51).
+- Rewriting a Markdown file keeps two or more spaces at the end of a line, which
+  are a line break, unless `.editorconfig` says to trim them (#50).
+- `-normalize` keeps a file's final newline, and its line endings if they are all
+  CRLF. It removed the one and wrote LF, so nearly every file was rewritten. Set
+  `end_of_line` in `.editorconfig` to choose a line ending (#48).
+- `ScanDir` and `FixDir` do the same, without `.editorconfig`. So do `ScanFile`
+  and `SanitizeFile` when `NormalizeWhitespace` is set, as `DefaultOptions` does.
+- `-normalize` is documented as a tool for prose, not code: it collapses spaces
+  inside strings too, as it always has.
+- The examples report first, and those that rewrite name the files to rewrite.
+  [docs/git-hooks.md](docs/git-hooks.md) shows how to choose them for the hook.
+- Documentation, examples and the website pin `@v1.4.0`.
 
 ### Fixed
 
@@ -33,18 +68,6 @@ Notable changes are documented following [Keep a Changelog] and
   when that is outside the directory scanned.
 - `FixDir` and the CLI no longer report an error for a tree that holds both a
   file they fix and a link to it.
-- `-normalize`, and `ScanDir`, `FixDir`, `ScanFile` and `SanitizeFile` with
-  `NormalizeWhitespace`, keep a file's final newline and its CRLF line endings
-  (#48). They removed the one and converted the other, so nearly every file was
-  rewritten. `Normalize` and `Sanitize` on a string are unchanged.
-- Rewriting a Markdown file keeps two or more spaces at the end of a line, which
-  are a line break, unless the project's `.editorconfig` says to trim them (#50).
-- `-fix` no longer leaves the space of a removed emoji behind, at the start of a
-  line, inside quotes or brackets, or before punctuation (#51).
-- `-fix` and `-sub` no longer change other spacing on the line, such as alignment
-  or spaces inside a string (#51). [docs/spacing.md](docs/spacing.md) lists every
-  case, for `ScanDir` and `FixDir` as well; functions that take a string are
-  unchanged.
 
 ## [1.3.0]
 
@@ -143,7 +166,8 @@ stays as it was.
 
 [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
 [Semantic Versioning]: https://semver.org/spec/v2.0.0.html
-[Unreleased]: https://github.com/nicholashoule/demojify-sanitize/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/nicholashoule/demojify-sanitize/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/nicholashoule/demojify-sanitize/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nicholashoule/demojify-sanitize/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/nicholashoule/demojify-sanitize/releases/tag/v1.2.0
 [1.1.0]: https://github.com/nicholashoule/demojify-sanitize/releases/tag/v1.1.0
