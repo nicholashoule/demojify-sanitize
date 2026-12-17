@@ -97,3 +97,25 @@ func TestScanDirReplacementsIsLinear(t *testing.T) {
 		return nil
 	})
 }
+
+// TestSpacingIsLinear runs the spacing pass on one line of 1 MiB, or as many
+// lines, that is nothing but emoji, spaces and quotes: it looks for the ends of
+// the line and counts quotes, which must not start over at each emoji.
+func TestSpacingIsLinear(t *testing.T) {
+	for _, unit := range []string{"\"\u2705 ", "   \u2705   x", "\u2705\n"} {
+		root := t.TempDir()
+		writeTempFile(t, root, "big.txt", strings.Repeat(unit, 1<<20/len(unit)))
+		for mode, repl := range map[string]map[string]string{"remove": nil, "replace": demojify.DefaultReplacements()} {
+			cfg := demojify.SafeScanConfig()
+			cfg.Root = root
+			cfg.Replacements = repl
+			withinDeadline(t, fmt.Sprintf("ScanDir(%s, %q)", mode, unit), func() error {
+				findings, err := demojify.ScanDir(cfg)
+				if err == nil && len(findings) != 1 {
+					err = fmt.Errorf("%d findings, want 1", len(findings))
+				}
+				return err
+			})
+		}
+	}
+}

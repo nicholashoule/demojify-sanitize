@@ -1,12 +1,11 @@
 // Tests for closeGaps beyond the cases of docs/spacing.md: that it changes
-// nothing but spaces and tabs beside an edit, and takes linear time.
+// nothing but spaces and tabs beside an edit. linear_test.go checks its time.
 
 package demojify
 
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestCloseGaps(t *testing.T) {
@@ -48,24 +47,6 @@ func TestReplacementEdits(t *testing.T) {
 	cleaned = applyReplacerEdits("a  \u2192  b  \u2705  c  \u274c  d  e", repl, sortedKeys(repl), true, &edits)
 	if got, want := closeGaps(cleaned, edits, fileStyle{}), "a  \u2192  b c [FAIL] d  e"; got != want {
 		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-// TestCloseGapsLinear verifies that one long line full of emoji and quotes
-// takes time in proportion to its length.
-func TestCloseGapsLinear(t *testing.T) {
-	start := time.Now()
-	for _, unit := range []string{"\u2705 ", "\"\u2705 ", " \u2705*", "\u2705", "\u2705\n", "   \u2705   x"} {
-		text := strings.Repeat(unit, 1<<20/len(unit))
-		cleaned, edits := removeEmojiEdits(text, SafeOptions())
-		closeGaps(cleaned, edits, fileStyle{})
-		repl := DefaultReplacements()
-		edits = nil
-		cleaned = applyReplacerEdits(text, repl, sortedKeys(repl), true, &edits)
-		closeGaps(cleaned, edits, fileStyle{})
-	}
-	if d := time.Since(start); d > 10*time.Second {
-		t.Errorf("12 files of 1 MiB took %v", d)
 	}
 }
 
