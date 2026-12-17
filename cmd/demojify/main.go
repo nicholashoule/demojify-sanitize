@@ -16,10 +16,11 @@
 //
 // With one or more paths after the flags, demojify checks only those files and
 // directories instead of -root, and reports each under the path as given. The
-// same files are skipped as in a tree scan, so a file inside vendor/ or with a
-// binary extension is not checked even when named. Giving both -root and paths
-// is an error. This is how the pre-commit hook in .pre-commit-hooks.yaml checks
-// only the files being committed.
+// same files are skipped as in a tree scan, so vendor/, a file inside it, or a
+// file with a binary extension is not checked even when named; -root vendor
+// does check it. Giving both -root and paths is an error. This is how the
+// pre-commit hook in .pre-commit-hooks.yaml checks only the files being
+// committed.
 //
 // # CLI Subcommands
 //
@@ -361,8 +362,8 @@ func main() {
 }
 
 // scanPaths scans each of paths, a file or a directory, with cfg's filters and
-// returns the findings under the path as given. A file reached twice is
-// reported once.
+// returns the findings under the path as given. A file reached twice, by a
+// relative and an absolute path for one, is reported once.
 func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]demojify.Finding, error) {
 	var findings []demojify.Finding
 	seen := make(map[string]bool)
@@ -371,7 +372,7 @@ func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]demojify.Finding, er
 		if err != nil {
 			return nil, err
 		}
-		if !info.IsDir() && inSkippedDir(p, cfg.SkipDirs) {
+		if isSkipped(p, info.IsDir(), cfg.SkipDirs) {
 			continue
 		}
 		// ScanDir walks from cfg.Root, and a walk from a file visits just
@@ -387,10 +388,14 @@ func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]demojify.Finding, er
 			if info.IsDir() {
 				full = filepath.Join(p, filepath.FromSlash(f.Path))
 			}
-			if seen[full] {
+			abs, err := filepath.Abs(full)
+			if err != nil {
+				return nil, err
+			}
+			if seen[abs] {
 				continue
 			}
-			seen[full] = true
+			seen[abs] = true
 			f.Path = filepath.ToSlash(full)
 			findings = append(findings, f)
 		}
@@ -398,10 +403,11 @@ func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]demojify.Finding, er
 	return findings, nil
 }
 
-// inSkippedDir reports whether the file path lies, below the working
-// directory, in a directory that skipDirs names. Directories above the working
-// directory do not count, so a checkout inside some vendor/ is still scanned.
-func inSkippedDir(path string, skipDirs []string) bool {
+// isSkipped reports whether skipDirs names a directory on the way from the
+// working directory to path, or path itself when isDir. Directories that hold
+// the working directory do not count, so a checkout inside some vendor/ is
+// still scanned.
+func isSkipped(path string, isDir bool, skipDirs []string) bool {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return false
@@ -411,10 +417,13 @@ func inSkippedDir(path string, skipDirs []string) bool {
 		return false
 	}
 	rel, err := filepath.Rel(wd, abs)
-	if err != nil || !filepath.IsLocal(rel) {
-		return false
+	if err != nil {
+		rel = abs // another Windows volume: no directory is shared
 	}
-	for dir := range strings.SplitSeq(filepath.ToSlash(filepath.Dir(rel)), "/") {
+	if !isDir {
+		rel = filepath.Dir(rel)
+	}
+	for dir := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
 		if slices.Contains(skipDirs, dir+"/") || slices.Contains(skipDirs, dir) {
 			return true
 		}

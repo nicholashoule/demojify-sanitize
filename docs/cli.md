@@ -62,7 +62,8 @@ demojify -fix README.md
 ```
 
 The filters under [Default Scan Behavior](#default-scan-behavior), `-exts` and
-`-skip` still apply, so a file inside `vendor/` is not checked even when named.
+`-skip` still apply, so neither `vendor/` nor a file inside it is checked even
+when named; use `-root vendor` to check it.
 A path that does not exist is an error, and so is giving `-root` as well. Put
 flags first: everything after the first path is a path.
 
@@ -240,7 +241,7 @@ The envelope has one key, `findings`:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `path` | string | Forward-slash relative file path |
+| `path` | string | Forward-slash file path, relative to `-root` or under the [path](#paths) given |
 | `hasEmoji` | bool | Whether the file contains emoji |
 | `matches` | array | Per-occurrence detail (omitted when empty) |
 | `matches[].sequence` | string | Matched codepoint sequence (raw UTF-8) |
