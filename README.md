@@ -29,13 +29,13 @@ The [project website](https://nicholashoule.github.io/demojify-sanitize/) gives 
 ## Installation
 
 ```bash
-go get github.com/nicholashoule/demojify-sanitize@v1.3.0
+go get github.com/nicholashoule/demojify-sanitize@v1.4.0
 ```
 
 ### CLI
 
 ```bash
-go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0
+go install github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.4.0
 ```
 
 Other ways to install or run it, and every flag: [docs/cli.md](docs/cli.md).

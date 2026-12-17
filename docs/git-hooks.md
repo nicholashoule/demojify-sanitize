@@ -47,7 +47,7 @@ go build -o .git/hooks/demojify ./cmd/demojify
 To use a published release instead, either install it and copy the binary
 into `.git/hooks/` ([cli.md](cli.md#installation)), or replace
 `"$root/.git/hooks/demojify"` in the hooks with
-`go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0`. Pin the
+`go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.4.0`. Pin the
 tag so every developer runs the same release.
 
 ## The plain Git hook
@@ -92,7 +92,7 @@ the hook in PowerShell instead, save it as `scripts/hooks/pre-commit.ps1`:
 $root = git rev-parse --show-toplevel
 Set-Location $root
 
-go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 -root $root -exts .go,.md
+go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.4.0 -root $root -exts .go,.md
 exit $LASTEXITCODE
 ```
 
