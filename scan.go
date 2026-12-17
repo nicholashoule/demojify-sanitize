@@ -292,7 +292,8 @@ type Finding struct {
 //
 // A symbolic link to a file is scanned as that file, under the link's path. A
 // link to a directory is not followed, unless it is cfg.Root itself; it is
-// skipped, as are broken links, named pipes, sockets and devices.
+// skipped, as are links that are broken or lead back to themselves, named
+// pipes, sockets and devices.
 //
 // Unlike the pure-string functions in this package, ScanDir performs file I/O
 // and therefore returns an error when the filesystem is inaccessible.
@@ -554,15 +555,16 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 // holdsNoFile reports whether the walk entry d at path is, or links to,
 // something other than a file: a directory (which the walk does not enter
 // through a link), a named pipe (opening one blocks until something writes to
-// it), a socket or a device. A link whose target does not exist counts too.
-// Any other failure to resolve a link is left for the open to report.
+// it), a socket or a device. A link whose target does not exist, or that leads
+// back to itself, counts too. Any other failure to resolve a link is left for
+// the open to report.
 func holdsNoFile(path string, d os.DirEntry) bool {
 	if d.Type().IsRegular() {
 		return false
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
+		return errors.Is(err, fs.ErrNotExist) || isLinkLoop(err)
 	}
 	// Not !IsRegular: Windows marks some readable files, such as cloud
 	// placeholders, as irregular.

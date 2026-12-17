@@ -590,8 +590,8 @@ func makeJunction(t *testing.T, target, link string) {
 }
 
 // TestScanDirSkipsLinksWithoutFile verifies that a link to a directory, a link
-// to a parent directory and a broken link neither fail the scan nor hide the
-// files after them.
+// to a parent directory, a broken link and a link loop neither fail the scan nor
+// hide the files after them.
 func TestScanDirSkipsLinksWithoutFile(t *testing.T) {
 	tests := []struct {
 		name string
@@ -609,6 +609,24 @@ func TestScanDirSkipsLinksWithoutFile(t *testing.T) {
 					t.Skipf("cannot create a symlink here: %v", err)
 				}
 				t.Fatalf("Symlink: %v", err)
+			}
+		}},
+		{"link to itself", func(t *testing.T, root string) {
+			if err := os.Symlink("loop", filepath.Join(root, "loop")); err != nil {
+				if isWindows() {
+					t.Skipf("cannot create a symlink here: %v", err)
+				}
+				t.Fatalf("Symlink: %v", err)
+			}
+		}},
+		{"links to each other", func(t *testing.T, root string) {
+			for link, target := range map[string]string{"ping": "pong", "pong": "ping"} {
+				if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+					if isWindows() {
+						t.Skipf("cannot create a symlink here: %v", err)
+					}
+					t.Fatalf("Symlink: %v", err)
+				}
 			}
 		}},
 		{"junction", func(t *testing.T, root string) {

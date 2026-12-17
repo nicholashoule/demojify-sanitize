@@ -19,8 +19,9 @@ Notable changes are documented following [Keep a Changelog] and
   `-root` instead (#41). Commands that give `-root`, or no path, work as before;
   with `-root`, paths are still ignored, now with a warning.
 - `ScanDir`, `ScanDirContext`, `ScanDirFunc`, `FixDir` and the CLI no longer
-  fail on a tree that holds a link to a directory or a broken link, nor hang on
-  a named pipe (#44). These are now skipped, as are sockets and devices.
+  fail on a tree that holds a link to a directory, a broken link (#44) or a
+  link that leads back to itself (#47), nor hang on a named pipe. These are now
+  skipped, as are sockets and devices.
 - A scan root that is itself a link to a directory is scanned instead of
   failing.
 - The CLI's `-fix`, `-sub` and `-normalize` no longer replace a link with a
