@@ -39,6 +39,12 @@ Notable changes are documented following [Keep a Changelog] and
   rewritten. `Normalize` and `Sanitize` on a string are unchanged.
 - Rewriting a Markdown file keeps two or more spaces at the end of a line, which
   are a line break, unless the project's `.editorconfig` says to trim them (#50).
+- `-fix` no longer leaves the space of a removed emoji behind, at the start of a
+  line, inside quotes or brackets, or before punctuation (#51).
+- `-fix` and `-sub` no longer change other spacing on the line, such as alignment
+  or spaces inside a string (#51). [docs/spacing.md](docs/spacing.md) lists every
+  case, for `ScanDir` and `FixDir` as well; functions that take a string are
+  unchanged.
 
 ## [1.3.0]
 

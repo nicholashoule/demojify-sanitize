@@ -61,6 +61,13 @@ func Replace(text string, replacements map[string]string) string {
 // The keys parameter must hold the map's non-empty keys sorted by descending
 // byte length (see [sortedKeys]).
 func applyReplacer(text string, replacements map[string]string, keys []string, scriptAware bool) string {
+	return applyReplacerEdits(text, replacements, keys, scriptAware, nil)
+}
+
+// applyReplacerEdits is [applyReplacer] that also records in edits, unless it
+// is nil, where it replaced or removed something. A key mapped to itself is
+// neither.
+func applyReplacerEdits(text string, replacements map[string]string, keys []string, scriptAware bool, edits *[]edit) string {
 	// Group keys by first byte, preserving longest-first order inside each
 	// bucket, so the per-position candidate loop only sees keys that can
 	// possibly match. ASCII text then skips the key loop entirely for
@@ -76,7 +83,12 @@ func applyReplacer(text string, replacements map[string]string, keys []string, s
 		matched := false
 		for _, k := range byFirst[c] {
 			if strings.HasPrefix(text[i:], k) {
-				out = emitToken(out, replacements[k])
+				tok := replacements[k]
+				start := len(out)
+				out = emitToken(out, tok)
+				if edits != nil && tok != k {
+					*edits = addReplacement(*edits, start, len(out), tok == "")
+				}
 				i += len(k)
 				matched = true
 				break
@@ -98,7 +110,12 @@ func applyReplacer(text string, replacements map[string]string, keys []string, s
 				if scriptAware {
 					if r, _ := utf8.DecodeRuneInString(text[i:end]); keepInScript(text, i, end, r) {
 						out = append(out, text[i:end]...)
+						i = end
+						continue
 					}
+				}
+				if edits != nil {
+					*edits = addRemoval(*edits, len(out))
 				}
 				i = end
 				continue

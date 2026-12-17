@@ -28,6 +28,9 @@ Options go in `args`, and files to leave alone in `exclude`:
         exclude: ^docs/fixtures/
 ```
 
+A rewrite follows the project's [`.editorconfig`](cli.md#editorconfig), and
+changes only the spaces [beside an emoji](spacing.md).
+
 With `-sub` or `-fix`, pre-commit fails the commit that was rewritten; review
 the change, stage it, and commit again. `*_test.go` files and the CLI's other
 [default exclusions](cli.md#default-scan-behavior) are not checked.

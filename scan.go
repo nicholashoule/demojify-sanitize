@@ -7,8 +7,8 @@
 //     emit callback; only ScanDir, ScanDirContext and FixDir collect them.
 //   - Replacement keys are sorted longest-first once per walk and passed to
 //     applyReplacer and buildMatches; never re-sort per file.
-//   - When NormalizeWhitespace is off, cleanup touches only changed lines
-//     (tidyChangedLines) and CRLF is restored only for pure-CRLF files.
+//   - When NormalizeWhitespace is off, cleanup touches only the spaces beside an
+//     emoji (closeGaps in spacing.go) and CRLF stays only in pure-CRLF files.
 //   - SkipExtensions and MaxFileBytes are checked before the file is opened;
 //     binary detection is a NUL sniff of the first 512 bytes (isBinary), and
 //     readText bounds the whole read, sniff included, by MaxFileBytes.
@@ -281,13 +281,12 @@ type Finding struct {
 // is always cleaned in a single pass. The file's final line break and, when all
 // its line breaks are CRLF, its line endings are kept.
 //
-// When [Options.NormalizeWhitespace] is disabled, a lighter cleanup still
-// runs on files that changed: inline whitespace runs are collapsed and
-// trailing whitespace trimmed, but only on the lines that emoji removal or
-// substitution actually touched. Untouched lines keep their exact
-// whitespace, so column alignment elsewhere in the file is preserved. In a
-// Markdown file, two or more spaces at the end of a line are a line break and
-// stay in either case.
+// When [Options.NormalizeWhitespace] is disabled, only the spaces beside an
+// emoji are tidied, so that none is left behind: one stays between two words,
+// none at the start of a line or inside quotes. The rest of the line, alignment
+// and strings included, stays as it is, but for spaces at its end, which are
+// trimmed. In a Markdown file, two or more spaces at the end of a line are a
+// line break and stay in either case. Every case is in docs/spacing.md.
 //
 // Files matching ExemptFiles, ExemptSuffixes, SkipExtensions, or outside the
 // Extensions filter are skipped. Directories matching SkipDirs are not entered.
@@ -497,37 +496,27 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 		// substitution) runs first. Whitespace normalization, when enabled,
 		// runs unconditionally on the result.
 		var cleaned string
+		var edits []edit
 		switch {
 		case len(replKeys) > 0:
-			cleaned = applyReplacer(original, cfg.Replacements, replKeys, cfg.Options.ScriptAware)
+			cleaned = applyReplacerEdits(original, cfg.Replacements, replKeys, cfg.Options.ScriptAware, &edits)
 		case cfg.Options.RemoveEmojis:
-			cleaned = removeEmoji(original, cfg.Options)
+			cleaned, edits = removeEmojiEdits(original, cfg.Options)
 		default:
 			cleaned = original
 		}
 
-		if cfg.Options.NormalizeWhitespace {
-			cleaned = normalizeFile(original, cleaned, styleOf(path, configs))
-		} else if cleaned != original {
-			// When full normalization is not requested, still collapse runs
-			// of inline spaces and tabs left behind as artifacts of emoji
-			// removal or substitution (e.g. two spaces where an emoji used to
-			// sit), and trim trailing whitespace those artifacts create.
-			// This cleanup is scoped to the lines that emoji removal actually
-			// changed: untouched lines keep their exact whitespace, so
-			// column-aligned comments and gofmt tab alignment elsewhere in
-			// the file survive a fix pass (see tidyChangedLines).
-			// Normalize CRLF/CR to LF so line-based comparison is consistent
-			// across platforms, then restore the original line-ending
-			// convention. This prevents emoji removal from silently changing
-			// \r\n → \n for every CRLF file touched, which would create noisy
-			// git diffs unrelated to the emoji changes.
-			cleaned = tidyChangedLines(crlfReplacer.Replace(original), crlfReplacer.Replace(cleaned), styleOf(path, configs))
-			// Restore Windows line endings when the original used them. At this
-			// point all line endings in cleaned are bare \n (crlfReplacer ran
-			// above), so the replacement is safe and will not produce \r\r\n.
-			if isCRLF(original) {
-				cleaned = strings.ReplaceAll(cleaned, "\n", "\r\n")
+		if len(edits) > 0 || cfg.Options.NormalizeWhitespace {
+			style := styleOf(path, configs)
+			// Tidy the spaces each emoji leaves, and nothing else on the line:
+			// alignment and the spaces inside a string are not ours to change.
+			cleaned = closeGaps(cleaned, edits, style)
+			if cfg.Options.NormalizeWhitespace {
+				cleaned = normalizeFile(original, cleaned, style)
+			} else if strings.Contains(cleaned, "\r") && !isCRLF(original) {
+				// A file that mixes line endings is written with LF; one that
+				// is CRLF throughout stays so.
+				cleaned = crlfReplacer.Replace(cleaned)
 			}
 		}
 

@@ -53,7 +53,8 @@
 //	-sub             substitute emoji with text tokens instead of stripping;
 //	                 implies -fix
 //	-normalize       collapse redundant whitespace in all scanned files;
-//	                 implies -fix
+//	                 implies -fix; for prose, not code, since it changes
+//	                 spaces inside strings too
 //	-quiet           suppress all output except write errors; exit code only
 //	                 (0 = clean, 1 = findings/errors)
 //	-json            output findings as JSON to stdout (overrides -quiet)
@@ -139,7 +140,12 @@ demojify has no subcommands; the operational mode is selected by flags:
   audit (default)   scan and report all findings (exit 1 if any found)
   -fix              rewrite affected files in place after reporting
   -sub              substitute emoji with text tokens (implies -fix)
-  -normalize        collapse redundant whitespace (implies -fix)
+  -normalize        collapse redundant whitespace (implies -fix); for prose,
+                    not code: it changes spaces inside strings too
+
+A rewrite follows the project's .editorconfig (trim_trailing_whitespace, and
+with -normalize end_of_line and insert_final_newline). Otherwise a file keeps
+its line endings, and only the spaces beside an emoji change.
 
 Flags:
 `
@@ -178,7 +184,7 @@ func main() {
 	root := flag.String("root", ".", "directory to scan")
 	fix := flag.Bool("fix", false, "rewrite affected files in place")
 	sub := flag.Bool("sub", false, "substitute emoji with text tokens (implies -fix)")
-	normalize := flag.Bool("normalize", false, "collapse redundant whitespace in all scanned files (implies -fix)")
+	normalize := flag.Bool("normalize", false, "collapse redundant whitespace in all scanned files, for prose, not code (implies -fix)")
 	quiet := flag.Bool("quiet", false, "suppress all output except write errors; exit code only (0 = clean, 1 = findings/errors)")
 	exts := flag.String("exts", "", "comma-separated extensions to scan, e.g. .go,.md (default: all)")
 	skip := flag.String("skip", "", "comma-separated directory names to skip in addition to defaults, e.g. dist,build")

@@ -535,8 +535,8 @@ func ExampleScanDirFunc() {
 		fmt.Println("error:", err)
 	}
 	// Output:
-	// a.md: " done\n"
-	// c.md: " shipped\n"
+	// a.md: "done\n"
+	// c.md: "shipped\n"
 }
 
 // ExampleUnicodeVersion records the Unicode version a build's emoji ranges

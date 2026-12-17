@@ -901,8 +901,8 @@ func TestScanDirPreservesCRLFCleanFile(t *testing.T) {
 // bug where the non-normalize cleanup ran collapseInlineSpaces over the whole
 // file: one emoji anywhere caused every alignment tab and multi-space run in
 // the file to collapse, so a single fix pass broke gofmt column alignment on
-// lines the emoji removal never touched. The cleanup must be scoped to
-// changed lines only.
+// lines the emoji removal never touched. The cleanup must be scoped to the
+// spaces beside the emoji.
 func TestScanDirPreservesAlignmentOnUntouchedLines(t *testing.T) {
 	root := t.TempDir()
 	const content = "package p\n" +
@@ -933,9 +933,9 @@ func TestScanDirPreservesAlignmentOnUntouchedLines(t *testing.T) {
 	if !strings.Contains(cleaned, "var x = 1  // two spaces before comment") {
 		t.Errorf("double space on untouched line was collapsed: %q", cleaned)
 	}
-	// The changed line has the emoji removed and its leftover whitespace
-	// tidied (inline runs collapsed, trailing whitespace trimmed).
-	if !strings.Contains(cleaned, "\tAge int // aligned too\n") {
+	// The changed line loses the emoji and the space before it, and keeps its
+	// alignment.
+	if !strings.Contains(cleaned, "\tAge\tint\t// aligned too\n") {
 		t.Errorf("changed line was not tidied as expected: %q", cleaned)
 	}
 	if strings.Contains(cleaned, "\U0001F600") {

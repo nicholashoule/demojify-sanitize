@@ -103,6 +103,9 @@ repos:
       - id: demojify
 ```
 
+A rewrite follows the project's [`.editorconfig`](docs/cli.md#editorconfig) and
+changes only the spaces [beside an emoji](docs/spacing.md).
+
 [docs/git-hooks.md](docs/git-hooks.md) has its options, and plain Git hooks for
 macOS, Linux and Windows: audit, auto-fix, substitution, and the Go API variant.
 
@@ -238,6 +241,7 @@ Unicode updates are handled: [docs/unicode-coverage.md](docs/unicode-coverage.md
 | [docs/unicode-coverage.md](docs/unicode-coverage.md) | `emojiRE` ranges, intentional exclusions (copyright, trademark, math arrows), substitution vs. stripping, Unicode updates |
 | [docs/performance.md](docs/performance.md) | Throughput, allocations, concurrency, and scanner memory on large trees, with benchmarks |
 | [docs/cli.md](docs/cli.md) | `cmd/demojify` CLI reference: flags, exit codes, output format, examples |
+| [docs/spacing.md](docs/spacing.md) | What happens to the spaces around an emoji: the rules, and every case with its result |
 | [docs/ci.md](docs/ci.md) | CI pipeline integration: GitHub Actions, GitLab CI, test-based gates, JSON tooling |
 | [docs/git-hooks.md](docs/git-hooks.md) | Pre-commit hook integration: shell and Go examples, auto-fix, substitution |
 

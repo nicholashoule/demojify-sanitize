@@ -190,15 +190,21 @@ else. Globs are matched by tracking reachable positions rather than by
 backtracking or a compiled regexp, so a hostile pattern costs no more than its
 length times the path's.
 
-**Why the non-normalize cleanup is scoped to changed lines:**
-When `NormalizeWhitespace` is false, the scanner still tidies the whitespace
-artifacts that emoji removal leaves behind (two spaces where an emoji sat,
-trailing spaces at line end). That cleanup compares the file line by line
-against the original and touches only the lines emoji removal actually
-changed. Running the collapse over the whole file -- the original behavior --
-meant one emoji anywhere destroyed gofmt tab alignment and column-aligned
-comments on every other line, so a "fix" pass left Go files unformatted.
-Untouched lines are now preserved byte for byte.
+**Why the cleanup is scoped to the spaces beside an emoji:**
+An emoji is usually written with a space of its own, so removing one leaves a
+space too many: at the start of a line it becomes indentation, inside quotes it
+changes a string. That space is the tool's to remove. The rest of the line is
+not: up to v1.3.0 every run of spaces on the line was collapsed, which undid
+alignment and changed strings in code. `closeGaps` therefore works from the
+positions where something was removed or replaced, not by comparing lines, and
+touches only the spaces that meet there. Which of them stays depends on the
+character on either side; quotes and Markdown marks look the same on both, so
+they are counted along the line to tell an opening one from a closing one.
+
+**Why the cases are a page:** [spacing.md](spacing.md) lists each case with its
+result, and the tests run that page. A description that is executed cannot drift
+from the code, and a checksum per table keeps a released result from changing
+by accident.
 
 ## Substitution pipeline
 

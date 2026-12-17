@@ -106,10 +106,17 @@ inside the directory scanned (the working directory, for a link named as a
 [path](#paths)). Otherwise `-fix` reports an error and leaves both alone; name
 the file itself to fix it.
 
-> **Note:** whitespace artifacts left by emoji removal (a double space where
-> an emoji sat, trailing spaces at line end) are tidied only on the lines the
-> removal changed, so gofmt alignment elsewhere survives a fix pass, and CRLF
-> files keep their line endings ([why](design.md#file-scanner)).
+The space an emoji needed goes with it, and the rest of the line stays as it is:
+
+| Before | `-fix` | `-sub` |
+|--------|--------|--------|
+| `tests <emoji> pass` | `tests pass` | `tests [PASS] pass` |
+| `<emoji> done` | `done` | `[PASS] done` |
+| `"<emoji> ok"` | `"ok"` | `"[PASS] ok"` |
+| `done <emoji>.` | `done.` | `done [PASS].` |
+
+[spacing.md](spacing.md) has the rules and every case. CRLF files keep their
+line endings ([why](design.md#file-scanner)).
 
 ### Substitute (`-sub`)
 
@@ -130,6 +137,10 @@ never altered.
 
 Collapse redundant whitespace in every scanned file. Implies `-fix`.
 
+> **Warning:** for prose, not code. It also collapses spaces inside strings,
+> which can change what a program does, and undoes the alignment of code and
+> tables. Limit it with paths or `-exts`, such as `-normalize -exts .md docs`.
+
 ```sh
 demojify -root . -normalize
 demojify -root . -sub -normalize
@@ -137,15 +148,11 @@ demojify -root . -sub -normalize
 
 Collapses runs of inline spaces and tabs to a single space, trims trailing
 whitespace, and limits consecutive blank lines. Leading indentation on each
-line is preserved, so `-normalize` is safe for Markdown nested lists and
-indented code blocks. Line endings and the ends of lines follow the project's
+line is preserved, so nested Markdown lists and indented blocks keep their
+structure. Line endings and the ends of lines follow the project's
 [`.editorconfig`](#editorconfig).
 
-> **Note:** unlike `-fix`, normalization applies to the whole file, including
-> lines with no emoji. Inline runs of spaces or tabs after the first
-> non-whitespace character are collapsed, which destroys column-aligned
-> comments and tabular formatting. Run gofmt after applying `-normalize` to
-> Go source to restore comment alignment.
+Unlike `-fix`, it applies to the whole file, including lines with no emoji.
 
 ### EditorConfig
 

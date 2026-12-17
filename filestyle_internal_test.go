@@ -15,8 +15,6 @@ func TestNormalizeFileStyle(t *testing.T) {
 		want              string
 	}{
 		{"Markdown line break kept, one space trimmed", md, "a  b  \nc \nd\n", "a  b  \nc \nd\n", "a b  \nc\nd\n"},
-		{"Markdown line break after an emoji", md, "a \u2705  \nb\n", "a   \nb\n", "a  \nb\n"},
-		{"Markdown, space before a removed emoji goes", md, "a  \u2705\nb\n", "a  \nb\n", "a\nb\n"},
 		{"Markdown, blank lines", md, "a  \n  \n  \nb\n", "a  \n  \n  \nb\n", "a  \n  \nb\n"},
 		{"Markdown CRLF", md, "a  \r\nb \r\n", "a  \r\nb \r\n", "a  \r\nb\r\n"},
 		{"keep all", keep, "a \t\nb  c \n", "a \t\nb  c \n", "a \t\nb c \n"},

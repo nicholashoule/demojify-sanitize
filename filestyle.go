@@ -1,7 +1,7 @@
 // The whitespace rules for rewriting one file: what the file keeps as it is. For
 // the demojify command, which follows a project's .editorconfig, fileStyle also
 // says what that asks for; the exported functions never read one.
-// sanitizeFileText, normalizeFile and tidyChangedLines follow the style.
+// sanitizeFileText, normalizeFile and closeGaps follow the style.
 //
 // A style decides how a file is rewritten, never whether it is a finding.
 
@@ -77,17 +77,21 @@ func (s fileStyle) kept(line string) string {
 // sanitizeFileText is [Sanitize] for original, the content of the file at path:
 // normalization follows the file's style.
 func sanitizeFileText(path, original string, opts Options) string {
-	normalize := opts.NormalizeWhitespace
-	opts.NormalizeWhitespace = false
-	cleaned := Sanitize(original, opts)
-	if normalize {
-		cleaned = normalizeFile(original, cleaned, styleOf(path, nil))
+	if !opts.NormalizeWhitespace {
+		return Sanitize(original, opts)
 	}
-	return cleaned
+	style := styleOf(path, nil)
+	cleaned := original
+	if opts.RemoveEmojis {
+		var edits []edit
+		cleaned, edits = removeEmojiEdits(original, opts)
+		cleaned = closeGaps(cleaned, edits, style)
+	}
+	return normalizeFile(original, cleaned, style)
 }
 
 // normalizeFile returns cleaned, the content of a file after emoji removal or
-// substitution, normalized as by [Normalize] except for what style keeps or
+// substitution and closeGaps, normalized as by [Normalize] except for what style keeps or
 // asks for. With the zero style, the last line keeps its line break, if it had
 // one, and the breaks stay CRLF when original, the content as read, is a CRLF
 // file. A file of nothing but whitespace becomes empty.
@@ -102,7 +106,7 @@ func normalizeFile(original, cleaned string, style fileStyle) string {
 	if style.trailing == trimTrailing {
 		text = Normalize(cleaned)
 	} else {
-		text = normalizeKeeping(original, cleaned, style)
+		text = normalizeKeeping(cleaned, style)
 	}
 	if text == "" {
 		return ""
@@ -123,16 +127,10 @@ func normalizeFile(original, cleaned string, style fileStyle) string {
 
 // normalizeKeeping is [Normalize] for a style that keeps spaces at the end of
 // lines.
-func normalizeKeeping(original, cleaned string, style fileStyle) string {
-	original, cleaned = crlfReplacer.Replace(original), crlfReplacer.Replace(cleaned)
-	if cleaned != original {
-		// Trim what the removal left at the end of a line before keeping the
-		// rest: "done <emoji>" does not end in a space the author wrote.
-		cleaned = tidyChangedLines(original, cleaned, style)
-	}
+func normalizeKeeping(text string, style fileStyle) string {
 	var lines []string
 	blank, blanks := "", 0
-	for line := range strings.SplitSeq(cleaned, "\n") {
+	for line := range strings.SplitSeq(crlfReplacer.Replace(text), "\n") {
 		if strings.Trim(line, " \t") == "" {
 			if blanks++; blanks == 1 {
 				blank = style.kept(line)
