@@ -23,6 +23,11 @@ Notable changes are documented following [Keep a Changelog] and
   a named pipe (#44). These are now skipped, as are sockets and devices.
 - A scan root that is itself a link to a directory is scanned instead of
   failing.
+- The CLI's `-fix`, `-sub` and `-normalize` no longer replace a link with a
+  regular file (#45). They rewrite the file it leads to, or report an error
+  when that is outside the directory scanned.
+- `FixDir` and the CLI no longer report an error for a tree that holds both a
+  file they fix and a link to it.
 
 ## [1.3.0]
 

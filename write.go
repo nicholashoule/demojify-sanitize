@@ -18,7 +18,9 @@ package demojify
 // WriteFinding returns true when the file was modified and false when it
 // was already clean. It returns an error for any filesystem failure.
 //
-// The path argument must be the resolved filesystem path to the file.
+// The path argument must be the resolved filesystem path to the file: a
+// symbolic link at path is replaced by a regular file, and its target is left
+// as it was.
 // When used with [ScanDir] results, join [ScanConfig.Root] with
 // [Finding.Path] to produce the correct path:
 //

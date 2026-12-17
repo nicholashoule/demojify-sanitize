@@ -260,6 +260,15 @@ interruption would produce a truncated file. Writing to a sibling temp file
 and then calling `os.Rename` means the file is either fully updated or fully
 unchanged.
 
+**Why links are resolved by the caller, not the write:** a rename replaces a
+link with a regular file and leaves its target as it was. `FixDir` and the CLI
+resolve the link first and write its target, but only inside the directory
+scanned: a link in an untrusted tree must not direct a write elsewhere.
+`WriteFinding`, `SanitizeFile` and `ReplaceFile` know no such directory, so they
+write to exactly the path given. A file and a link to it are two findings for
+one file; the second write finds the cleaned content in place and is not an
+error.
+
 **Why a write is refused when the file changed:** every write-back
 (`WriteFinding`, `FixDir`, `SanitizeFile`, `ReplaceFile`) carries the content
 it read. Once the temp file is complete, and just before the rename, the

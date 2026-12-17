@@ -140,6 +140,9 @@ func Sanitize(text string, opts Options) string {
 // alone and SanitizeFile returns (false, err) with err wrapping
 // [ErrFileChanged]. The check is best-effort (see [ErrFileChanged]).
 //
+// A symbolic link at path is replaced by a regular file, and its target is
+// left as it was; to rewrite the target, pass its path.
+//
 // SanitizeFile returns true when the file was modified and false when it
 // was already clean. It returns an error for any filesystem failure.
 func SanitizeFile(path string, opts Options) (changed bool, err error) {

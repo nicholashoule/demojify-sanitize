@@ -101,6 +101,11 @@ Rewrites each affected file without the recognized emoji-related codepoints,
 keeping its permissions; a file edited after the scan read it is left alone
 (how files are written: [design.md](design.md#writing-files-back)).
 
+A symbolic link stays a link: the file it leads to is rewritten, if that file is
+inside the directory scanned (the working directory, for a link named as a
+[path](#paths)). Otherwise `-fix` reports an error and leaves both alone; name
+the file itself to fix it.
+
 > **Note:** whitespace artifacts left by emoji removal (a double space where
 > an emoji sat, trailing spaces at line end) are tidied only on the lines the
 > removal changed, so gofmt alignment elsewhere survives a fix pass, and CRLF

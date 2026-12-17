@@ -268,6 +268,29 @@ func TestFixDir(t *testing.T) {
 		}
 	})
 
+	// The link sorts before its target in one case and after it in the other:
+	// the second of the two findings must not be an error.
+	for _, name := range []string{"0-link.md", "z-link.md"} {
+		t.Run("file and symlink to it: "+name, func(t *testing.T) {
+			root := t.TempDir()
+			target := writeTempFile(t, root, "a.md", "\u2705 done\n")
+			link := filepath.Join(root, name)
+			if err := os.Symlink("a.md", link); err != nil {
+				t.Skipf("skipping: cannot create symlink (requires privileges on Windows): %v", err)
+			}
+			fixed, clean, err := demojify.FixDir(root, demojify.DefaultScanConfig())
+			if err != nil || fixed != 1 || clean != 0 {
+				t.Errorf("fixed = %d, clean = %d, err = %v; want 1, 0, nil", fixed, clean, err)
+			}
+			if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Errorf("link is no longer a link: %v, %v", info, err)
+			}
+			if data, err := os.ReadFile(target); err != nil || string(data) != " done\n" {
+				t.Errorf("target = %q, err = %v; want %q", data, err, " done\n")
+			}
+		})
+	}
+
 	t.Run("rejects symlink pointing outside root", func(t *testing.T) {
 		// Verify FixDir's symlink-traversal protection: a symlink
 		// inside root that resolves to a file outside root must not
