@@ -188,6 +188,10 @@ binary files are auto-detected (NUL byte sniff in the first 512 bytes) and
 skipped, and so are files larger than 1 MiB (`DefaultMaxFileBytes`; the limit
 bounds the read itself, see [design.md](design.md#batch-scan-and-fix)).
 
+A symbolic link to a file is scanned as that file. Links to directories (other
+than `-root` itself), broken links, named pipes, sockets and devices are skipped
+([why](design.md#file-scanner)).
+
 ## Text Output
 
 Each finding is printed to stdout:

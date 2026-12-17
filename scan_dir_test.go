@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -562,6 +563,119 @@ func TestScanDirSymlink(t *testing.T) {
 	}
 	if !found {
 		t.Error("expected ScanDir to follow symlink and report finding for link.md")
+	}
+}
+
+// linkDir creates a link to the directory target: a symbolic link or, on
+// Windows without the privilege for one, a junction, which needs none.
+func linkDir(t *testing.T, target, link string) {
+	t.Helper()
+	err := os.Symlink(target, link)
+	if err != nil && isWindows() {
+		makeJunction(t, target, link)
+		return
+	}
+	if err != nil {
+		t.Fatalf("Symlink: %v", err)
+	}
+}
+
+// makeJunction creates a Windows directory junction. Go reports one as an
+// irregular file, not as a symbolic link.
+func makeJunction(t *testing.T, target, link string) {
+	t.Helper()
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Fatalf("mklink /J: %v: %s", err, out)
+	}
+}
+
+// TestScanDirSkipsLinksWithoutFile verifies that a link to a directory, a link
+// to a parent directory and a broken link neither fail the scan nor hide the
+// files after them.
+func TestScanDirSkipsLinksWithoutFile(t *testing.T) {
+	tests := []struct {
+		name string
+		link func(t *testing.T, root string)
+	}{
+		{"link to a directory", func(t *testing.T, root string) {
+			linkDir(t, filepath.Join(root, "real"), filepath.Join(root, "alink"))
+		}},
+		{"link to a parent directory", func(t *testing.T, root string) {
+			linkDir(t, root, filepath.Join(root, "real", "up"))
+		}},
+		{"broken link", func(t *testing.T, root string) {
+			if err := os.Symlink(filepath.Join(root, "gone"), filepath.Join(root, "broken")); err != nil {
+				if isWindows() {
+					t.Skipf("cannot create a symlink here: %v", err)
+				}
+				t.Fatalf("Symlink: %v", err)
+			}
+		}},
+		{"junction", func(t *testing.T, root string) {
+			if !isWindows() {
+				t.Skip("junctions exist only on Windows")
+			}
+			makeJunction(t, filepath.Join(root, "real"), filepath.Join(root, "alink"))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTempFile(t, writeTempDir(t, root, "real"), "r.md", "\u2705 real\n")
+			writeTempFile(t, root, "z.md", "\u2705 last\n")
+			tt.link(t, root)
+
+			cfg := demojify.DefaultScanConfig()
+			cfg.Root = root
+			findings, err := demojify.ScanDir(cfg)
+			if err != nil {
+				t.Fatalf("ScanDir: %v", err)
+			}
+			var got []string
+			for _, f := range findings {
+				got = append(got, f.Path)
+			}
+			if want := []string{"real/r.md", "z.md"}; !slices.Equal(got, want) {
+				t.Errorf("findings = %q, want %q", got, want)
+			}
+
+			fixed, _, err := demojify.FixDir(root, cfg)
+			if err != nil || fixed != 2 {
+				t.Errorf("FixDir: fixed = %d, err = %v; want 2, nil", fixed, err)
+			}
+		})
+	}
+}
+
+// TestScanDirRootLink verifies that a root that links to a directory is
+// scanned, and that a root that is a broken link is an error, not an empty
+// result.
+func TestScanDirRootLink(t *testing.T) {
+	dir := t.TempDir()
+	writeTempFile(t, writeTempDir(t, dir, "real"), "r.md", "\u2705 real\n")
+	link := filepath.Join(dir, "link")
+	linkDir(t, filepath.Join(dir, "real"), link)
+
+	cfg := demojify.DefaultScanConfig()
+	cfg.Root = link
+	findings, err := demojify.ScanDir(cfg)
+	if err != nil || len(findings) != 1 || findings[0].Path != "r.md" {
+		t.Errorf("findings = %+v, err = %v; want only r.md", findings, err)
+	}
+	if fixed, _, err := demojify.FixDir(link, cfg); err != nil || fixed != 1 {
+		t.Errorf("FixDir: fixed = %d, err = %v; want 1, nil", fixed, err)
+	}
+
+	broken := filepath.Join(dir, "broken")
+	if err := os.Symlink(filepath.Join(dir, "gone"), broken); err != nil {
+		if isWindows() {
+			t.Skipf("cannot create a symlink here: %v", err)
+		}
+		t.Fatalf("Symlink: %v", err)
+	}
+	cfg.Root = broken
+	if _, err := demojify.ScanDir(cfg); err == nil {
+		t.Error("broken link as root: want an error, got nil")
 	}
 }
 

@@ -162,6 +162,15 @@ A file counts as CRLF only when every line break is `\r\n` -- a stray bare
 `\r` or `\n` marks the file as mixed, and mixed files are left with LF so the
 scanner never spreads `\r\n` beyond the file's own convention.
 
+**Why links to directories are skipped:**
+A link to a file is scanned, but a link to a directory is not followed: its
+target is usually scanned under its own path, and a link to a parent would loop.
+Such links, broken links, named pipes, sockets and devices are skipped, because
+none holds a file to check, and one of them must not fail the scan of a whole
+tree or, for a pipe, block it forever. A file that exists but cannot be read is
+still an error. The root is the exception: it was named, so a link to a
+directory is followed there and nothing about it is skipped silently.
+
 **Why the non-normalize cleanup is scoped to changed lines:**
 When `NormalizeWhitespace` is false, the scanner still tidies the whitespace
 artifacts that emoji removal leaves behind (two spaces where an emoji sat,

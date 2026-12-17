@@ -18,6 +18,11 @@ Notable changes are documented following [Keep a Changelog] and
 - The CLI no longer ignores paths after its flags: it scanned the whole of
   `-root` instead (#41). Commands that give `-root`, or no path, work as before;
   with `-root`, paths are still ignored, now with a warning.
+- `ScanDir`, `ScanDirContext`, `ScanDirFunc`, `FixDir` and the CLI no longer
+  fail on a tree that holds a link to a directory or a broken link, nor hang on
+  a named pipe (#44). These are now skipped, as are sockets and devices.
+- A scan root that is itself a link to a directory is scanned instead of
+  failing.
 
 ## [1.3.0]
 
