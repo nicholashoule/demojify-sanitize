@@ -5,6 +5,20 @@ Notable changes are documented following [Keep a Changelog] and
 
 ## [Unreleased]
 
+### Added
+
+- A hook for [pre-commit](https://pre-commit.com), `demojify`, which checks the
+  text files being committed
+  ([docs/git-hooks.md](docs/git-hooks.md#pre-commit-framework)).
+- `demojify path ...` checks the files and directories named instead of
+  `-root`, with the same filters.
+
+### Fixed
+
+- The CLI no longer ignores paths after its flags: it scanned the whole of
+  `-root` instead (#41). Commands that give `-root`, or no path, work as before;
+  with `-root`, paths are still ignored, now with a warning.
+
 ## [1.3.0]
 
 Minor: a security fix, faster matching, and additive API. Output is

@@ -93,8 +93,18 @@ clean := demojify.Replace("\u2705 tests passed, \u274c build failed", repl)
 
 ### Git pre-commit hook
 
-[docs/git-hooks.md](docs/git-hooks.md) has hooks for macOS, Linux and Windows:
-audit, auto-fix, substitution, and the Go API variant.
+With [pre-commit](https://pre-commit.com) (from v1.4.0):
+
+```yaml
+repos:
+  - repo: https://github.com/nicholashoule/demojify-sanitize
+    rev: v1.4.0
+    hooks:
+      - id: demojify
+```
+
+[docs/git-hooks.md](docs/git-hooks.md) has its options, and plain Git hooks for
+macOS, Linux and Windows: audit, auto-fix, substitution, and the Go API variant.
 
 ### Streams, byte buffers and JSON
 

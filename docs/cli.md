@@ -30,6 +30,7 @@ go run github.com/nicholashoule/demojify-sanitize/cmd/demojify@v1.3.0 [flags]
 
 ```
 demojify [flags]
+demojify [flags] path ...
 ```
 
 `demojify` has no subcommands; the operational mode is selected by flags.
@@ -49,6 +50,26 @@ substitution and whitespace normalization in the same run.
 | `-quiet` | `false` | Suppress all output except write errors (stderr); rely on exit code only. |
 | `-json` | `false` | Output findings as JSON to stdout (overrides `-quiet`). |
 | `-version` | `false` | Print the module version and exit. |
+
+## Paths
+
+Paths after the flags are checked instead of `-root`: each a file, or a
+directory to walk. Findings carry the path as given.
+
+```sh
+demojify README.md docs
+demojify -fix README.md
+```
+
+The filters under [Default Scan Behavior](#default-scan-behavior), `-exts` and
+`-skip` still apply, so neither `vendor/` nor a file inside it is checked even
+when named; use `-root vendor` to check it.
+A path that does not exist is an error. `dir/...` means `dir`, as in the `go`
+command.
+
+Put flags first. A flag after a path, and what follows it, is ignored with a
+warning on stderr (none with `-quiet`); so are all paths when `-root` is given.
+Through v1.3.0 every argument after the flags was ignored, without one.
 
 ## Modes
 
@@ -139,7 +160,7 @@ release (`go install ...@v1.3.0`). Builds from local source -- whether via
 | Code | Meaning |
 |------|---------|
 | `0` | No findings, or all findings fixed successfully |
-| `1` | Emoji found without `-fix`, a write error occurred, or `-root` does not exist / is not a directory |
+| `1` | Emoji found without `-fix`, a write error occurred, `-root` does not exist / is not a directory, or a path does not exist |
 | `2` | Unknown flag (flag parse error) |
 
 ## Default Scan Behavior
@@ -224,7 +245,7 @@ The envelope has one key, `findings`:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `path` | string | Forward-slash relative file path |
+| `path` | string | Forward-slash file path, relative to `-root` or under the [path](#paths) given |
 | `hasEmoji` | bool | Whether the file contains emoji |
 | `matches` | array | Per-occurrence detail (omitted when empty) |
 | `matches[].sequence` | string | Matched codepoint sequence (raw UTF-8) |
