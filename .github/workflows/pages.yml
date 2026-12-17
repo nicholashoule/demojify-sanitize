@@ -45,7 +45,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.retry.outputs.page_url || steps.deployment.outputs.page_url }}
     # On the job, not the workflow, so pull request checks cannot cancel a queued deploy.
     concurrency:
       group: pages-deploy
@@ -79,13 +79,25 @@ jobs:
         with:
           path: site
 
+      # GitHub may not list the artifact yet in the second after its upload, and
+      # the deployment then fails with "No artifacts named github-pages were
+      # found". Try once more; a lasting fault fails the second time too.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Wait before the second try
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 15
+
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
       # The CDN may lag the deployment, so retry until the served page matches byte for byte.
       - name: Check that the page is served
         env:
-          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          PAGE_URL: ${{ steps.retry.outputs.page_url || steps.deployment.outputs.page_url }}
         run: |
           want=$(sha256sum site/index.html | cut -d' ' -f1)
           for attempt in $(seq 1 12); do

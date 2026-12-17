@@ -56,6 +56,10 @@ jobs:
       - name: Test (driver example)
         run: go test ./docs/examples/driver -race
 
+      # Rehearses the release notes for the newest version in CHANGELOG.md.
+      - name: Test (repository tools)
+        run: go test ./tools/... -race
+
       - name: "CRLF line-ending preservation"
         if: matrix.go-version == 'stable'
         run: go test -v -race -run "TestScanDirPreservesCRLF" github.com/nicholashoule/demojify-sanitize
