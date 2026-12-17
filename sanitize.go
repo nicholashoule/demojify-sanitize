@@ -131,6 +131,10 @@ func Sanitize(text string, opts Options) string {
 // permissions are preserved and a same-directory temp-file-plus-rename
 // strategy is used (atomic on POSIX, best-effort replacement on Windows).
 //
+// With opts.NormalizeWhitespace, the file keeps its final line break and, when
+// all its line breaks are CRLF, its line endings, which [Sanitize] on a string
+// does not.
+//
 // Binary files (detected by a NUL byte in the first 512 bytes) are silently
 // skipped and return (false, nil), matching the behavior of [ScanDir] and
 // [ScanFile].
@@ -154,7 +158,7 @@ func SanitizeFile(path string, opts Options) (changed bool, err error) {
 		return false, nil
 	}
 	original := string(data)
-	cleaned := Sanitize(original, opts)
+	cleaned := sanitizeFileText(original, opts)
 	if cleaned == original {
 		return false, nil
 	}

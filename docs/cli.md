@@ -138,13 +138,15 @@ demojify -root . -sub -normalize
 Collapses runs of inline spaces and tabs to a single space, trims trailing
 whitespace, and limits consecutive blank lines. Leading indentation on each
 line is preserved, so `-normalize` is safe for Markdown nested lists and
-indented code blocks.
+indented code blocks. A file keeps its final newline, and its line endings if
+they are all CRLF; a file that mixes line endings is written with LF.
 
 > **Note:** unlike `-fix`, normalization applies to the whole file, including
 > lines with no emoji. Inline runs of spaces or tabs after the first
 > non-whitespace character are collapsed, which destroys column-aligned
 > comments and tabular formatting. Run gofmt after applying `-normalize` to
-> Go source to restore comment alignment.
+> Go source to restore comment alignment. Two spaces at the end of a Markdown
+> line, which mean a line break, are trimmed too.
 
 ### Version (`-version`)
 

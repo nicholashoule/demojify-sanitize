@@ -87,28 +87,24 @@ func TestSanitizeFile(t *testing.T) {
 		}
 	})
 
-	t.Run("CRLF file is sanitized and line endings are normalized to LF", func(t *testing.T) {
-		// SanitizeFile passes content through Normalize which converts CRLF to LF.
-		// Verify the written file contains LF-only endings on every platform.
+	t.Run("line endings and final newline are kept", func(t *testing.T) {
 		dir := t.TempDir()
-		path := writeTempFile(t, dir, "crlf.txt", "\u2705 passed\r\nDone.\r\n")
+		path := writeTempFile(t, dir, "crlf.txt", "\u2705 passed  ok\r\nDone.\r\n")
 		changed, err := demojify.SanitizeFile(path, demojify.DefaultOptions())
-		if err != nil {
-			t.Fatalf("SanitizeFile: %v", err)
-		}
-		if !changed {
-			t.Error("changed = false, want true")
+		if err != nil || !changed {
+			t.Fatalf("SanitizeFile = %t, %v; want true, nil", changed, err)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("ReadFile: %v", err)
 		}
-		content := string(data)
-		if strings.Contains(content, "\r") {
-			t.Errorf("file still contains CR after SanitizeFile: %q", content)
+		if want := "passed ok\r\nDone.\r\n"; string(data) != want {
+			t.Errorf("content = %q, want %q", data, want)
 		}
-		if strings.Contains(content, "\u2705") {
-			t.Errorf("file still contains emoji after SanitizeFile: %q", content)
+
+		// The file is clean now, so a second run leaves it alone.
+		if changed, err := demojify.SanitizeFile(path, demojify.DefaultOptions()); err != nil || changed {
+			t.Errorf("second SanitizeFile = %t, %v; want false, nil", changed, err)
 		}
 	})
 

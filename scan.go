@@ -276,7 +276,8 @@ type Finding struct {
 // When [Options.NormalizeWhitespace] is enabled, whitespace normalization
 // is applied unconditionally to every scanned file, regardless of whether
 // emoji were found or replaced. This guarantees that redundant whitespace
-// is always cleaned in a single pass.
+// is always cleaned in a single pass. The file's final line break and, when all
+// its line breaks are CRLF, its line endings are kept.
 //
 // When [Options.NormalizeWhitespace] is disabled, a lighter cleanup still
 // runs on files that changed: inline whitespace runs are collapsed and
@@ -501,7 +502,7 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 		}
 
 		if cfg.Options.NormalizeWhitespace {
-			cleaned = Normalize(cleaned)
+			cleaned = normalizeFile(original, cleaned)
 		} else if cleaned != original {
 			// When full normalization is not requested, still collapse runs
 			// of inline spaces and tabs left behind as artifacts of emoji
@@ -516,19 +517,11 @@ func scanDirEach(ctx context.Context, cfg ScanConfig, emit func(Finding) error) 
 			// convention. This prevents emoji removal from silently changing
 			// \r\n → \n for every CRLF file touched, which would create noisy
 			// git diffs unrelated to the emoji changes.
-			// Only treat the file as pure-CRLF (and restore \r\n) when every
-			// line break is \r\n -- no bare \n and no bare \r; mixed files
-			// are left with LF so we do not spread \r\n further than the
-			// file's own convention.
-			withoutCRLF := strings.ReplaceAll(original, "\r\n", "")
-			hasCRLF := strings.Contains(original, "\r\n") &&
-				!strings.ContainsAny(withoutCRLF, "\r\n")
 			cleaned = tidyChangedLines(crlfReplacer.Replace(original), crlfReplacer.Replace(cleaned))
-			// Restore Windows line endings when the original used them and the
-			// caller did not request full whitespace normalization. At this
+			// Restore Windows line endings when the original used them. At this
 			// point all line endings in cleaned are bare \n (crlfReplacer ran
 			// above), so the replacement is safe and will not produce \r\r\n.
-			if hasCRLF {
+			if isCRLF(original) {
 				cleaned = strings.ReplaceAll(cleaned, "\n", "\r\n")
 			}
 		}
@@ -673,7 +666,7 @@ func ScanFile(path string, opts Options) (*Finding, error) {
 		return nil, nil
 	}
 	original := string(data)
-	cleaned := Sanitize(original, opts)
+	cleaned := sanitizeFileText(original, opts)
 	if cleaned == original {
 		return nil, nil
 	}

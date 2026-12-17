@@ -156,8 +156,9 @@ all platforms consistently. After cleanup, the original line-ending convention
 is restored: if the source file used `\r\n`, the output uses `\r\n`. This
 ensures that removing emoji from a Windows-native file does not silently convert
 it to LF line endings, which would produce noisy git diffs unrelated to the
-actual emoji changes. The restoration only applies when `NormalizeWhitespace`
-is false; callers who request full whitespace normalization accept LF output.
+actual emoji changes. With `NormalizeWhitespace` a file also keeps its final line
+break: `Normalize` trims a string at both ends, but a text file without a final
+newline is one that editors, formatters and `.editorconfig` rules then report.
 A file counts as CRLF only when every line break is `\r\n` -- a stray bare
 `\r` or `\n` marks the file as mixed, and mixed files are left with LF so the
 scanner never spreads `\r\n` beyond the file's own convention.

@@ -29,6 +29,10 @@ Notable changes are documented following [Keep a Changelog] and
   when that is outside the directory scanned.
 - `FixDir` and the CLI no longer report an error for a tree that holds both a
   file they fix and a link to it.
+- `-normalize`, and `ScanDir`, `FixDir`, `ScanFile` and `SanitizeFile` with
+  `NormalizeWhitespace`, keep a file's final newline and its CRLF line endings
+  (#48). They removed the one and converted the other, so nearly every file was
+  rewritten. `Normalize` and `Sanitize` on a string are unchanged.
 
 ## [1.3.0]
 

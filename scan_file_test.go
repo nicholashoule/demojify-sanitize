@@ -89,7 +89,7 @@ func TestScanFileNormalizeWhitespace(t *testing.T) {
 	if f == nil {
 		t.Fatal("expected finding, got nil")
 	}
-	want := "Deploy complete!\n\nDone."
+	want := "Deploy complete!\n\nDone.\n"
 	if f.Cleaned != want {
 		t.Errorf("Cleaned = %q, want %q", f.Cleaned, want)
 	}

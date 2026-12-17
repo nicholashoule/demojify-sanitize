@@ -253,7 +253,7 @@ func ExampleScanFile() {
 		fmt.Printf("emoji=%t cleaned=%q\n", f.HasEmoji, f.Cleaned)
 	}
 	// Output:
-	// emoji=true cleaned="ready"
+	// emoji=true cleaned="ready\n"
 }
 
 // ExampleSanitizeFile shows how to sanitize a single file in place.
