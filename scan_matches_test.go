@@ -39,7 +39,7 @@ func TestScanDirNormalizeUnconditional(t *testing.T) {
 			t.Fatalf("got %d findings, want 1 (normalization runs unconditionally)",
 				len(findings))
 		}
-		want := "hello world"
+		want := "hello world\n"
 		if findings[0].Cleaned != want {
 			t.Errorf("Cleaned = %q, want %q", findings[0].Cleaned, want)
 		}
@@ -65,7 +65,7 @@ func TestScanDirNormalizeUnconditional(t *testing.T) {
 			t.Fatalf("got %d findings, want 1", len(findings))
 		}
 		// Emoji removed, then double spaces collapsed.
-		want := "deployed ok"
+		want := "deployed ok\n"
 		if findings[0].Cleaned != want {
 			t.Errorf("Cleaned = %q, want %q", findings[0].Cleaned, want)
 		}
@@ -89,7 +89,7 @@ func TestScanDirNormalizeUnconditional(t *testing.T) {
 		if len(findings) != 1 {
 			t.Fatalf("got %d findings, want 1 (standalone normalization)", len(findings))
 		}
-		want := "hello world"
+		want := "hello world\n"
 		if findings[0].Cleaned != want {
 			t.Errorf("Cleaned = %q, want %q", findings[0].Cleaned, want)
 		}
@@ -114,7 +114,7 @@ func TestScanDirNormalizeUnconditional(t *testing.T) {
 			t.Fatalf("got %d findings, want 1 (normalization runs unconditionally)",
 				len(findings))
 		}
-		want := "hello world"
+		want := "hello world\n"
 		if findings[0].Cleaned != want {
 			t.Errorf("Cleaned = %q, want %q", findings[0].Cleaned, want)
 		}
@@ -138,11 +138,61 @@ func TestScanDirNormalizeUnconditional(t *testing.T) {
 		if len(findings) != 1 {
 			t.Fatalf("got %d findings, want 1", len(findings))
 		}
-		want := "[PASS] passed ok"
+		want := "[PASS] passed ok\n"
 		if findings[0].Cleaned != want {
 			t.Errorf("Cleaned = %q, want %q", findings[0].Cleaned, want)
 		}
 	})
+}
+
+// TestScanDirNormalizeCleanFiles verifies that normalizing does not report a
+// clean file for its final newline or its CRLF line endings.
+func TestScanDirNormalizeCleanFiles(t *testing.T) {
+	root := t.TempDir()
+	writeTempFile(t, root, "lf.md", "# Title\n\ntext\n")
+	writeTempFile(t, root, "run.bat", "@echo off\r\necho hi\r\n")
+	writeTempFile(t, root, "no-newline.txt", "text")
+	writeTempFile(t, root, "empty.txt", "")
+
+	for name, repl := range map[string]map[string]string{"remove": nil, "substitute": demojify.DefaultReplacements()} {
+		cfg := demojify.SafeScanConfig()
+		cfg.Root = root
+		cfg.Options.NormalizeWhitespace = true
+		cfg.Replacements = repl
+		findings, err := demojify.ScanDir(cfg)
+		if err != nil || len(findings) != 0 {
+			t.Errorf("%s: findings = %+v, err = %v; want none", name, findings, err)
+		}
+		if fixed, clean, err := demojify.FixDir(root, cfg); err != nil || fixed != 0 || clean != 4 {
+			t.Errorf("%s: FixDir = %d, %d, %v; want 0, 4, nil", name, fixed, clean, err)
+		}
+	}
+}
+
+// TestLibraryIgnoresEditorConfig verifies that only the demojify command follows
+// an .editorconfig: the same files give the same result beside one.
+func TestLibraryIgnoresEditorConfig(t *testing.T) {
+	const content, want = "a  b \u2705 \nc ", "a b\nc"
+	root := t.TempDir()
+	writeTempFile(t, root, ".editorconfig", "root = true\n[*]\nend_of_line = crlf\ninsert_final_newline = true\ntrim_trailing_whitespace = false\n")
+	path := writeTempFile(t, root, "a.txt", content)
+
+	cfg := demojify.DefaultScanConfig()
+	cfg.Root = root
+	cfg.Options.NormalizeWhitespace = true
+	findings, err := demojify.ScanDir(cfg)
+	if err != nil || len(findings) != 1 || findings[0].Cleaned != want {
+		t.Errorf("ScanDir = %+v, %v; want a.txt cleaned to %q", findings, err, want)
+	}
+	if f, err := demojify.ScanFile(path, cfg.Options); err != nil || f == nil || f.Cleaned != want {
+		t.Errorf("ScanFile = %+v, %v; want it cleaned to %q", f, err, want)
+	}
+	if _, _, err := demojify.FixDir(root, cfg); err != nil {
+		t.Errorf("FixDir: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != want {
+		t.Errorf("after FixDir: %q, %v; want %q", got, err, want)
+	}
 }
 
 func TestScanDirReplacements(t *testing.T) {

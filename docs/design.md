@@ -156,8 +156,9 @@ all platforms consistently. After cleanup, the original line-ending convention
 is restored: if the source file used `\r\n`, the output uses `\r\n`. This
 ensures that removing emoji from a Windows-native file does not silently convert
 it to LF line endings, which would produce noisy git diffs unrelated to the
-actual emoji changes. The restoration only applies when `NormalizeWhitespace`
-is false; callers who request full whitespace normalization accept LF output.
+actual emoji changes. With `NormalizeWhitespace` a file also keeps its final line
+break: `Normalize` trims a string at both ends, but a text file without a final
+newline is one that editors, formatters and `.editorconfig` rules then report.
 A file counts as CRLF only when every line break is `\r\n` -- a stray bare
 `\r` or `\n` marks the file as mixed, and mixed files are left with LF so the
 scanner never spreads `\r\n` beyond the file's own convention.
@@ -172,15 +173,38 @@ file that exists but cannot be read is still an error. The root is the
 exception: it was named, so a link to a directory is followed there and nothing
 about it is skipped silently.
 
-**Why the non-normalize cleanup is scoped to changed lines:**
-When `NormalizeWhitespace` is false, the scanner still tidies the whitespace
-artifacts that emoji removal leaves behind (two spaces where an emoji sat,
-trailing spaces at line end). That cleanup compares the file line by line
-against the original and touches only the lines emoji removal actually
-changed. Running the collapse over the whole file -- the original behavior --
-meant one emoji anywhere destroyed gofmt tab alignment and column-aligned
-comments on every other line, so a "fix" pass left Go files unformatted.
-Untouched lines are now preserved byte for byte.
+**Why only the command reads `.editorconfig`:**
+A rewrite that ignores the project's own whitespace rules is undone by the next
+editor or formatter, or breaks a Markdown line, so the `demojify` command follows
+the three properties a rewrite can violate. The library has no option for it: it
+is used in applications and on form input, where a file above the caller's root
+must not be looked for, let alone change a result. The code is in
+`internal/editorconfig`, and the command passes it to the scanner in the context
+under a key no other module can name. Functions that take a string never read a
+file at all.
+
+It decides how a file is rewritten, never whether an audit reports it. The files
+come from the tree being scanned, so they are untrusted: one is read only if it
+is a regular file of at most 256 KiB, and it can change whitespace and nothing
+else. Globs are matched by tracking reachable positions rather than by
+backtracking or a compiled regexp, so a hostile pattern costs no more than its
+length times the path's.
+
+**Why the cleanup is scoped to the spaces beside an emoji:**
+An emoji is usually written with a space of its own, so removing one leaves a
+space too many: at the start of a line it becomes indentation, inside quotes it
+changes a string. That space is the tool's to remove. The rest of the line is
+not: up to v1.3.0 every run of spaces on the line was collapsed, which undid
+alignment and changed strings in code. `closeGaps` therefore works from the
+positions where something was removed or replaced, not by comparing lines, and
+touches only the spaces that meet there. Which of them stays depends on the
+character on either side; quotes and Markdown marks look the same on both, so
+they are counted along the line to tell an opening one from a closing one.
+
+**Why the cases are a page:** [spacing.md](spacing.md) lists each case with its
+result, and the tests run that page. A description that is executed cannot drift
+from the code, and a checksum per table keeps a released result from changing
+by accident.
 
 ## Substitution pipeline
 

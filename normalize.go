@@ -1,5 +1,5 @@
 // Whitespace normalization: Normalize and the per-line helpers
-// (collapseLineSpaces, collapseInlineSpaces, tidyLine, tidyChangedLines)
+// (collapseLineSpaces, collapseInlineSpaces, tidyLine)
 // shared by sanitize.go and scan.go.
 //
 // Leading indentation is always preserved; only runs after the first
@@ -7,9 +7,10 @@
 // operates on the whole text in one pass; text it would not change is found
 // by a byte scan (normalizedLines) and returned without allocating. The
 // pre-v1.3.0 multi-pass form (a replacer and two regexps) is kept in
-// normalize_internal_test.go as the oracle. tidyChangedLines is the lighter
-// cleanup ScanDir uses when NormalizeWhitespace is off: both inputs must be
-// LF-only, and only lines that differ from the original are touched.
+// normalize_internal_test.go as the oracle.
+//
+// normalizeFile, in filestyle.go, is Normalize for the content of a file; every
+// function that reads a file uses it.
 
 package demojify
 
@@ -120,37 +121,9 @@ func collapseInlineSpaces(text string) string {
 }
 
 // tidyLine collapses inline whitespace runs in line and trims its trailing
-// spaces and tabs. It is the per-line cleanup applied to lines that emoji
-// removal or substitution actually changed.
+// spaces and tabs.
 func tidyLine(line string) string {
 	return strings.TrimRight(collapseLineSpaces(line), " \t")
-}
-
-// tidyChangedLines applies [tidyLine] only to the lines of cleaned that
-// differ from the corresponding line of original, leaving every untouched
-// line byte-for-byte identical. This keeps whitespace artifacts of emoji
-// removal from surviving a fix pass while preserving column-aligned comments
-// and tab alignment on lines the removal never touched.
-//
-// Both inputs must use bare-LF line endings. When the two inputs have a
-// different line count -- possible only when a replacement value inserts or
-// removes newlines -- per-line pairing is meaningless and every line of
-// cleaned is tidied instead.
-func tidyChangedLines(original, cleaned string) string {
-	origLines := strings.Split(original, "\n")
-	lines := strings.Split(cleaned, "\n")
-	if len(origLines) != len(lines) {
-		for i := range lines {
-			lines[i] = tidyLine(lines[i])
-		}
-		return strings.Join(lines, "\n")
-	}
-	for i := range lines {
-		if lines[i] != origLines[i] {
-			lines[i] = tidyLine(lines[i])
-		}
-	}
-	return strings.Join(lines, "\n")
 }
 
 // Normalize collapses redundant whitespace in text while preserving
@@ -161,7 +134,10 @@ func tidyChangedLines(original, cleaned string) string {
 //   - trailing whitespace before a newline is removed,
 //   - three or more consecutive blank lines are collapsed to two.
 //
-// The returned string is trimmed of leading and trailing whitespace.
+// The returned string is trimmed of leading and trailing whitespace. Functions
+// that read a file ([ScanDir], [ScanFile], [SanitizeFile], [FixDir]) keep its
+// final line break, its CRLF line endings and, in Markdown, two or more spaces
+// at the end of a line, which are a line break.
 //
 // Because leading indentation is preserved, Normalize is safe to use on
 // Markdown files with nested lists and indented code blocks. However,

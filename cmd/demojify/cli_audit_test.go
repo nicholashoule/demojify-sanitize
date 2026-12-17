@@ -142,6 +142,59 @@ func TestSubNormalize(t *testing.T) {
 	}
 }
 
+// TestNormalizeKeepsLineEnds verifies that -normalize rewrites a file only for
+// its spacing, keeping the final newline and CRLF line endings.
+func TestNormalizeKeepsLineEnds(t *testing.T) {
+	dir := t.TempDir()
+	files := []struct{ name, content, want string }{
+		{"clean.md", "clean\n", "clean\n"},
+		{"clean.bat", "@echo off\r\n", "@echo off\r\n"},
+		{"spaces.md", "two  spaces \n\n\n\nend\n\n", "two spaces\n\nend\n"},
+		{"spaces.bat", "echo  hi\r\n", "echo hi\r\n"},
+	}
+	for _, f := range files {
+		writeTempFile(t, dir, f.name, f.content)
+	}
+	stdout, stderr, code := runCLI(t, "-root", dir, "-normalize")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr %q", code, stderr)
+	}
+	if n := strings.Count(stdout, "[WARN]"); n != 2 || strings.Contains(stdout, "clean.") {
+		t.Errorf("%d files reported, want only the 2 with spacing to fix: %s", n, stdout)
+	}
+	for _, f := range files {
+		if got, err := os.ReadFile(filepath.Join(dir, f.name)); err != nil || string(got) != f.want {
+			t.Errorf("%s = %q, err = %v; want %q", f.name, got, err, f.want)
+		}
+	}
+}
+
+// TestEditorConfig verifies that the CLI follows an .editorconfig, also one
+// above the path named, and that an audit does not depend on it.
+func TestEditorConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	writeTempFile(t, dir, ".editorconfig", "root = true\n[*]\ntrim_trailing_whitespace = false\ninsert_final_newline = true\n")
+	path := writeTempFile(t, filepath.Join(dir, "docs"), "a.txt", "a \u2705 \nb ")
+	writeTempFile(t, filepath.Join(dir, "docs"), "clean.txt", "a \nb ")
+	t.Chdir(dir)
+
+	stdout, _, code := runCLI(t, "docs")
+	if code != 1 || strings.Contains(stdout, "clean.txt") {
+		t.Errorf("audit: exit code = %d, stdout = %q; want 1 and only a.txt", code, stdout)
+	}
+	for _, step := range []struct{ flag, want string }{{"-fix", "a \nb "}, {"-normalize", "a \nb \n"}} {
+		if _, stderr, code := runCLI(t, step.flag, "docs"); code != 0 {
+			t.Fatalf("%s: exit code = %d, stderr = %q", step.flag, code, stderr)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != step.want {
+			t.Errorf("after %s: a.txt = %q, err = %v; want %q", step.flag, got, err, step.want)
+		}
+	}
+}
+
 func TestQuietSuppressesOutput(t *testing.T) {
 	dir := t.TempDir()
 	writeTempFile(t, dir, "emoji.txt", "\u2705 done\n")

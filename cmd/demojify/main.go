@@ -53,7 +53,8 @@
 //	-sub             substitute emoji with text tokens instead of stripping;
 //	                 implies -fix
 //	-normalize       collapse redundant whitespace in all scanned files;
-//	                 implies -fix
+//	                 implies -fix; for prose, not code, since it changes
+//	                 spaces inside strings too
 //	-quiet           suppress all output except write errors; exit code only
 //	                 (0 = clean, 1 = findings/errors)
 //	-json            output findings as JSON to stdout (overrides -quiet)
@@ -110,6 +111,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -122,6 +124,7 @@ import (
 	"strings"
 
 	demojify "github.com/nicholashoule/demojify-sanitize"
+	"github.com/nicholashoule/demojify-sanitize/internal/editorconfig"
 )
 
 // usageHeader is printed before the auto-generated flag list. It gives the
@@ -137,7 +140,12 @@ demojify has no subcommands; the operational mode is selected by flags:
   audit (default)   scan and report all findings (exit 1 if any found)
   -fix              rewrite affected files in place after reporting
   -sub              substitute emoji with text tokens (implies -fix)
-  -normalize        collapse redundant whitespace (implies -fix)
+  -normalize        collapse redundant whitespace (implies -fix); for prose,
+                    not code: it changes spaces inside strings too
+
+A rewrite follows the project's .editorconfig (trim_trailing_whitespace, and
+with -normalize end_of_line and insert_final_newline). Otherwise a file keeps
+its line endings, and only the spaces beside an emoji change.
 
 Flags:
 `
@@ -176,7 +184,7 @@ func main() {
 	root := flag.String("root", ".", "directory to scan")
 	fix := flag.Bool("fix", false, "rewrite affected files in place")
 	sub := flag.Bool("sub", false, "substitute emoji with text tokens (implies -fix)")
-	normalize := flag.Bool("normalize", false, "collapse redundant whitespace in all scanned files (implies -fix)")
+	normalize := flag.Bool("normalize", false, "collapse redundant whitespace in all scanned files, for prose, not code (implies -fix)")
 	quiet := flag.Bool("quiet", false, "suppress all output except write errors; exit code only (0 = clean, 1 = findings/errors)")
 	exts := flag.String("exts", "", "comma-separated extensions to scan, e.g. .go,.md (default: all)")
 	skip := flag.String("skip", "", "comma-separated directory names to skip in addition to defaults, e.g. dist,build")
@@ -257,12 +265,15 @@ func main() {
 		cfg.Replacements = demojify.DefaultReplacements()
 	}
 
+	// A rewrite follows the project's .editorconfig. Only this command reads
+	// one: the library has no option for it.
+	ctx := editorconfig.NewContext(context.Background(), editorconfig.New())
 	var findings []fileFinding
 	var err error
 	if len(paths) > 0 {
-		findings, err = scanPaths(&cfg, paths)
+		findings, err = scanPaths(ctx, &cfg, paths)
 	} else {
-		findings, err = scanRoot(&cfg)
+		findings, err = scanRoot(ctx, &cfg)
 	}
 	if err != nil {
 		log.Fatalf("scan error: %v", err)
@@ -442,8 +453,8 @@ func realPath(path string) (string, error) {
 }
 
 // scanRoot scans the tree at cfg.Root.
-func scanRoot(cfg *demojify.ScanConfig) ([]fileFinding, error) {
-	found, err := demojify.ScanDir(*cfg)
+func scanRoot(ctx context.Context, cfg *demojify.ScanConfig) ([]fileFinding, error) {
+	found, err := demojify.ScanDirContext(ctx, *cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +469,7 @@ func scanRoot(cfg *demojify.ScanConfig) ([]fileFinding, error) {
 // scanPaths scans each of paths, a file or a directory, with cfg's filters and
 // returns the findings under the path as given. A file reached twice, by a
 // relative and an absolute path for one, is reported once.
-func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]fileFinding, error) {
+func scanPaths(ctx context.Context, cfg *demojify.ScanConfig, paths []string) ([]fileFinding, error) {
 	var findings []fileFinding
 	seen := make(map[string]bool)
 	for _, p := range paths {
@@ -473,7 +484,7 @@ func scanPaths(cfg *demojify.ScanConfig, paths []string) ([]fileFinding, error) 
 		// that file, as ".", so both kinds go through the same filters.
 		one := *cfg
 		one.Root = p
-		found, err := demojify.ScanDir(one)
+		found, err := demojify.ScanDirContext(ctx, one)
 		if err != nil {
 			return nil, err
 		}

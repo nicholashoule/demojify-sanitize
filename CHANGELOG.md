@@ -12,6 +12,10 @@ Notable changes are documented following [Keep a Changelog] and
   ([docs/git-hooks.md](docs/git-hooks.md#pre-commit-framework)).
 - `demojify path ...` checks the files and directories named instead of
   `-root`, with the same filters.
+- The CLI follows a project's `.editorconfig` when it rewrites a file:
+  `trim_trailing_whitespace`, and with `-normalize` also `end_of_line` and
+  `insert_final_newline` (#50). What is reported does not change, and the
+  library does not read the file ([docs/cli.md](docs/cli.md#editorconfig)).
 
 ### Fixed
 
@@ -29,6 +33,18 @@ Notable changes are documented following [Keep a Changelog] and
   when that is outside the directory scanned.
 - `FixDir` and the CLI no longer report an error for a tree that holds both a
   file they fix and a link to it.
+- `-normalize`, and `ScanDir`, `FixDir`, `ScanFile` and `SanitizeFile` with
+  `NormalizeWhitespace`, keep a file's final newline and its CRLF line endings
+  (#48). They removed the one and converted the other, so nearly every file was
+  rewritten. `Normalize` and `Sanitize` on a string are unchanged.
+- Rewriting a Markdown file keeps two or more spaces at the end of a line, which
+  are a line break, unless the project's `.editorconfig` says to trim them (#50).
+- `-fix` no longer leaves the space of a removed emoji behind, at the start of a
+  line, inside quotes or brackets, or before punctuation (#51).
+- `-fix` and `-sub` no longer change other spacing on the line, such as alignment
+  or spaces inside a string (#51). [docs/spacing.md](docs/spacing.md) lists every
+  case, for `ScanDir` and `FixDir` as well; functions that take a string are
+  unchanged.
 
 ## [1.3.0]
 

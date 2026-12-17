@@ -1,5 +1,6 @@
 // CLI integration tests that -fix and -sub leave no doubled or trailing
-// spaces where emoji were removed, and that a second run is a no-op.
+// spaces where emoji were removed, and that a second run is a no-op. The full
+// list of cases is docs/spacing.md, run by spacing_test.go in the root package.
 
 package main_test
 
@@ -122,7 +123,7 @@ func TestSubCollapseSpacesAfterSubstitution(t *testing.T) {
 		{
 			name:  "fail token with inline spaces",
 			input: "Result: \u274C  Error  occurred. \n",
-			want:  "Result: [FAIL] Error occurred.\n",
+			want:  "Result: [FAIL] Error  occurred.\n",
 		},
 		{
 			// Emoji with space between them -> tokens with space between.

@@ -3,7 +3,7 @@
 // Normalize used through v1.2.0, kept here as legacyNormalize. Run beyond
 // the seed corpus with, e.g.:
 //
-//	go test -run '^$' -fuzz FuzzNormalize -fuzztime 30s .
+//	go test -run '^$' -fuzz '^FuzzNormalize$' -fuzztime 30s .
 
 package demojify
 
@@ -86,4 +86,60 @@ func checkNormalize(t *testing.T, s string) {
 	if got := isNormalizedBytes([]byte(s)); got != (want == s) {
 		t.Fatalf("isNormalizedBytes(%q) = %v, want %v", s, got, want == s)
 	}
+}
+
+func TestNormalizeFile(t *testing.T) {
+	tests := []struct {
+		name, original, cleaned, want string
+	}{
+		{"clean", "a\nb\n", "a\nb\n", "a\nb\n"},
+		{"clean CRLF", "a\r\nb\r\n", "a\r\nb\r\n", "a\r\nb\r\n"},
+		{"no final newline is added", "a\nb", "a\nb", "a\nb"},
+		{"no final newline is added to CRLF", "a\r\nb", "a\r\nb", "a\r\nb"},
+		{"blank lines at the end become one newline", "a\n\n\n", "a\n\n\n", "a\n"},
+		{"blank lines in CRLF", "a\r\n\r\n\r\n\r\nb\r\n\r\n", "a\r\n\r\n\r\n\r\nb\r\n\r\n", "a\r\n\r\nb\r\n"},
+		{"last line of spaces", "a\n  \t", "a\n  \t", "a\n"},
+		{"last line was an emoji", "a\n\u2705", "a\n", "a\n"},
+		{"spaces and trailing space", "a  b \n", "a  b \n", "a b\n"},
+		{"mixed line endings become LF", "a\r\nb\nc\r\n", "a\r\nb\nc\r\n", "a\nb\nc\n"},
+		{"bare CR becomes LF", "a\rb\r", "a\rb\r", "a\nb\n"},
+		{"empty", "", "", ""},
+		{"only newlines", "\n\n", "\n\n", ""},
+		{"only CRLF", "\r\n", "\r\n", ""},
+		{"only an emoji", "\u2705\n", "\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := normalizeFile(tt.original, tt.cleaned, fileStyle{}); got != tt.want {
+				t.Errorf("normalizeFile(%q, %q) = %q, want %q", tt.original, tt.cleaned, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeFileCleanDoesNotAllocate(t *testing.T) {
+	text := strings.Repeat("a clean line\n", 100)
+	if n := testing.AllocsPerRun(100, func() { _ = normalizeFile(text, text, fileStyle{}) }); n != 0 {
+		t.Errorf("normalizeFile of a clean file: %v allocations, want 0", n)
+	}
+}
+
+// FuzzNormalizeFile checks that normalizeFile differs from Normalize only in
+// line breaks, and that a second run changes nothing.
+func FuzzNormalizeFile(f *testing.F) {
+	for _, s := range []string{"", "a\n", "a\r\nb\r\n", "a\r\nb\n", "a \n \t", "\n\n", "  a\n\n\n\nb", "\r", "a\u0085\n", "a\n\v\n"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got := normalizeFile(s, s, fileStyle{})
+		if n := Normalize(s); Normalize(got) != n {
+			t.Errorf("normalizeFile(%q) = %q, which is not %q but for line breaks", s, got, n)
+		}
+		if again := normalizeFile(got, got, fileStyle{}); again != got {
+			t.Errorf("normalizeFile is not idempotent on %q: %q, then %q", s, got, again)
+		}
+		if isCRLF(s) && got != "" && strings.Contains(got, "\n") && !isCRLF(got) {
+			t.Errorf("normalizeFile(%q) = %q lost its CRLF line endings", s, got)
+		}
+	})
 }

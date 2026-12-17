@@ -285,8 +285,8 @@ func TestFixDir(t *testing.T) {
 			if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
 				t.Errorf("link is no longer a link: %v, %v", info, err)
 			}
-			if data, err := os.ReadFile(target); err != nil || string(data) != " done\n" {
-				t.Errorf("target = %q, err = %v; want %q", data, err, " done\n")
+			if data, err := os.ReadFile(target); err != nil || string(data) != "done\n" {
+				t.Errorf("target = %q, err = %v; want %q", data, err, "done\n")
 			}
 		})
 	}

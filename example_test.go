@@ -253,7 +253,7 @@ func ExampleScanFile() {
 		fmt.Printf("emoji=%t cleaned=%q\n", f.HasEmoji, f.Cleaned)
 	}
 	// Output:
-	// emoji=true cleaned="ready"
+	// emoji=true cleaned="ready\n"
 }
 
 // ExampleSanitizeFile shows how to sanitize a single file in place.
@@ -535,8 +535,8 @@ func ExampleScanDirFunc() {
 		fmt.Println("error:", err)
 	}
 	// Output:
-	// a.md: " done\n"
-	// c.md: " shipped\n"
+	// a.md: "done\n"
+	// c.md: "shipped\n"
 }
 
 // ExampleUnicodeVersion records the Unicode version a build's emoji ranges
