@@ -5,6 +5,10 @@ Notable changes are documented following [Keep a Changelog] and
 
 ## [Unreleased]
 
+### Changed
+
+- Repository tooling: repogov is pinned to v0.10.0.
+
 ## [1.4.0]
 
 Minor: a pre-commit hook, paths on the command line, and rewrites that respect a

@@ -26,8 +26,8 @@ In priority order:
 ## Enforcing Limits
 
 ```sh
-go run github.com/nicholashoule/repogov/cmd/repogov@v0.9.0 -agent copilot       # check
-go run github.com/nicholashoule/repogov/cmd/repogov@v0.9.0 -agent copilot init  # re-scaffold missing files
+go run github.com/nicholashoule/repogov/cmd/repogov@v0.10.0 -agent copilot       # check
+go run github.com/nicholashoule/repogov/cmd/repogov@v0.10.0 -agent copilot init  # re-scaffold missing files
 ```
 
 The pre-commit hook runs the same check on every commit: see
