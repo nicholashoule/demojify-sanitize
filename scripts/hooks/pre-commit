@@ -9,7 +9,7 @@ cd "$root"
 
 # Run repogov governance checks (line limits + layout) using the tagged release.
 # If the module cannot be fetched the check will fail with a descriptive error.
-repogov_ref="github.com/nicholashoule/repogov/cmd/repogov@v0.9.0"
+repogov_ref="github.com/nicholashoule/repogov/cmd/repogov@v0.10.0"
 go run "$repogov_ref" -root "$root" -agent copilot
 repogov_exit=$?
 if [ "$repogov_exit" -ne 0 ]; then
